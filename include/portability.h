@@ -42,6 +42,12 @@
  * symlinks by design, so plain stat() is the exact same semantic */
 #define lstat(path, buf) stat((path), (buf))
 
+/* S_ISLNK(3) is missing from MinGW; with lstat being plain stat() no mode ever
+ * describes a symlink */
+#ifndef S_ISLNK
+#define S_ISLNK(mode) 0
+#endif
+
 /* POSIX 2-arg mkdir -> Win32 1-arg _mkdir */
 #define AI_MKDIR(path) _mkdir((path))
 
