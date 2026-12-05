@@ -4,9 +4,8 @@
 #include "app_hub_tasks.h"
 #include "app_diff.h"
 #include "view_master_hub.h"
-#include "view_file_editor.h"
+#include "view_file_browser.h"
 #include "view_common.h"
-#include "view_skill_tree.h"
 #include "view_hub_diff.h"
 #include "skill_scanner.h"
 #include <stdio.h>
@@ -35,28 +34,7 @@ void open_master_skill_explorer(app_state_t *s, const char *skill_name) {
         }
     }
 
-    if (s->master_skill_file_tree) {
-        free_skill_file_tree(s->master_skill_file_tree);
-        s->master_skill_file_tree = NULL;
-    }
-    s->master_skill_file_tree = build_skill_file_tree(s->active_skill_path, "", 0, 10);
-
-    /* 切换技能时释放旧的预览内容。 */
-    app_load_skill_file_force(s, NULL, "");
-
-    /* 默认打开技能入口文件。 */
-    char skill_md_path[1024];
-    snprintf(skill_md_path, sizeof(skill_md_path), "%s/SKILL.md", s->active_skill_path);
-    struct stat st;
-    if (stat(skill_md_path, &st) == 0) {
-        app_load_skill_file_force(s, skill_md_path, "SKILL.md");
-    }
-}
-
-static void on_master_file_select(file_node_t *node, void *user_data) {
-    app_state_t *s = (app_state_t *)user_data;
-    if (!s || !node || node->is_dir) return;
-    app_select_skill_file(s, node->abs_path, node->name);
+    app_show_skill_directory(s, &s->master_skill_file_tree, s->active_skill_path);
 }
 
 void render_master_hub_explorer_view(cui_ctx *ui, app_state_t *s) {
@@ -97,21 +75,23 @@ void render_master_hub_explorer_view(cui_ctx *ui, app_state_t *s) {
         cui_text(ui, s->active_skill_path, .size = 12, .color = CUI_COLOR_TEXT_MUTED);
     }
 
-    /* 目录树和文件预览并排展示。 */
-    cui_row(ui, .width = CUI_FILL, .height = CUI_FILL, .gap = 12) {
-        skill_tree_view_opts_t tree_opts = {
-            .title = is_in_hub ? "主仓目录结构" : "技能目录结构",
-            .selected_path = s->selected_file_path,
-            .match_by_rel_path = false,
-            .show_diff_badges = false,
-            .show_summary_badges = false,
-            .width = CUI_PX(220),
-        };
-        render_skill_file_tree_component(ui, s->master_skill_file_tree, &tree_opts, on_master_file_select, s);
-
-        /* 文件预览与编辑。 */
-        render_skill_file_pane(ui, s, "master", "请在左侧目录结构树中选择文件预览或编辑");
+    /* 浏览的是某个工具里的副本时，删除的快照记在该工具名下；主仓里的记为 master。 */
+    const char *snapshot_tool = "master";
+    if (!is_in_hub) {
+        for (int t = 0; entry && t < entry->tool_count; t++) {
+            if (strcmp(entry->tool_copies[t].skill_path, s->active_skill_path) == 0) {
+                snapshot_tool = entry->tool_copies[t].tool_name;
+            }
+        }
     }
+
+    /* 目录树和文件预览并排展示。 */
+    render_file_browser(ui, s, &s->master_skill_file_tree, &(file_browser_opts_t){
+        .scope = "master",
+        .title = is_in_hub ? "主仓目录结构" : "技能目录结构",
+        .empty_hint = "请在左侧目录结构树中选择文件预览或编辑",
+        .snapshot_tool = snapshot_tool,
+    });
 }
 
 typedef enum {

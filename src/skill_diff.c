@@ -145,10 +145,12 @@ int skill_diff_compute(const char *master, const char *tool_path, hub_skill_diff
 
         if (has_m) item->master_size = m_st.st_size;
         if (has_t) item->tool_size = t_st.st_size;
+        item->is_binary = is_preview_image(item->rel_path);
 
         if (has_m && !has_t) {
             item->status = DIFF_FILE_DELETED;
             manifest->deleted_count++;
+            if (item->is_binary) continue;
             int m_ln = 0;
             bool m_bin = false;
             char *m_text = read_file_preview(m_full, 1024 * 1024, NULL, NULL, &m_ln, &m_bin);
@@ -160,6 +162,7 @@ int skill_diff_compute(const char *master, const char *tool_path, hub_skill_diff
         } else if (!has_m && has_t) {
             item->status = DIFF_FILE_ADDED;
             manifest->added_count++;
+            if (item->is_binary) continue;
             int t_ln = 0;
             bool t_bin = false;
             char *t_text = read_file_preview(t_full, 1024 * 1024, NULL, NULL, &t_ln, &t_bin);
@@ -202,6 +205,7 @@ int skill_diff_compute(const char *master, const char *tool_path, hub_skill_diff
             } else {
                 item->status = DIFF_FILE_MODIFIED;
                 manifest->modified_count++;
+                if (item->is_binary) continue;
 
                 size_t m_sz = 0, t_sz = 0;
                 int m_ln = 0, t_ln = 0;

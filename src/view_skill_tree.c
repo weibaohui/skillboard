@@ -1,4 +1,5 @@
 #include "view_skill_tree.h"
+#include "file_preview.h"
 #include "cui_internal.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -148,6 +149,7 @@ file_node_t *build_tree_from_diff_manifest(const hub_skill_diff_manifest_t *mani
 
 static const char *get_file_node_icon(const char *name) {
     if (!name) return CUI_ICON_FILE;
+    if (is_preview_image(name) || is_svg_file(name)) return CUI_ICON_IMAGE;
     if (strstr(name, ".md") || strstr(name, ".markdown")) {
         return CUI_ICON_BOOKMARK;
     }
@@ -159,6 +161,16 @@ static const char *get_file_node_icon(const char *name) {
         return CUI_ICON_CODE;
     }
     return CUI_ICON_FILE_TEXT;
+}
+
+/* 把右键菜单挂在 row 这一行上。菜单的 ID 取节点的相对路径，每个节点各有一份菜单状态。 */
+static void node_context_menu(cui_ctx *ui, file_node_t *node, cui_id row,
+                              const skill_tree_view_opts_t *opts, void *user_data) {
+    if (!opts->on_context_menu) return;
+    ui->last_id = row;
+    cui_context_menu(ui, node->rel_path[0] ? node->rel_path : node->name) {
+        opts->on_context_menu(node, user_data);
+    }
 }
 
 static void render_tree_node(cui_ctx *ui, file_node_t *node, int depth,
@@ -222,6 +234,7 @@ static void render_tree_node(cui_ctx *ui, file_node_t *node, int depth,
         if (r.clicked) {
             node->is_open = !node->is_open;
         }
+        node_context_menu(ui, node, id, opts, user_data);
 
         if (node->is_open) {
             for (int i = 0; i < node->child_count; i++) {
@@ -327,6 +340,7 @@ static void render_tree_node(cui_ctx *ui, file_node_t *node, int depth,
                 on_select(node, user_data);
             }
         }
+        node_context_menu(ui, node, id, opts, user_data);
     }
 }
 
@@ -379,7 +393,21 @@ void render_skill_file_tree_component(cui_ctx *ui,
         }
 
         /* 3. Scrollable Tree Body */
+        cui_id body = cui_make_id(ui, "skill_tree_body");
         cui_scroll(ui, .id = "skill_tree_scroll_area", .width = CUI_FILL, .height = CUI_FILL) {
+            int area = -1;
+            if (opts->on_context_menu) {
+                /* The tree body is one interactive area, so a right click on the blank space
+                 * below the entries opens the menu of the skill root directory. */
+                area = cui__node_new(ui, body);
+                cui_node *an = &ui->nodes[area];
+                an->dir = CUI_COLUMN;
+                an->w = CUI_FILL;
+                an->h = CUI_FILL;
+                an->bg = cui__rgba(0, 0, 0, 0);
+                cui__mark_interactive(ui, area, 0);
+                cui__open(ui, area);
+            }
             if (root && root->child_count > 0) {
                 cui_column(ui, .width = CUI_FILL, .gap = 1) {
                     for (int i = 0; i < root->child_count; i++) {
@@ -392,6 +420,14 @@ void render_skill_file_tree_component(cui_ctx *ui,
                     cui_gap(ui, 40);
                     cui_muted(ui, "当前技能目录下无文件");
                 }
+            }
+            if (area >= 0) cui__close(ui);
+        }
+
+        if (opts->on_context_menu) {
+            ui->last_id = body;
+            cui_context_menu(ui, "skill_tree_root_menu") {
+                opts->on_context_menu(NULL, user_data);
             }
         }
     }

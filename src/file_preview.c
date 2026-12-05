@@ -131,6 +131,33 @@ int write_file_atomic(const char *file_path, const char *content, size_t len) {
     return 0;
 }
 
+static bool read_image_extension(const char *filename, char ext[5]) {
+    const char *dot = filename ? strrchr(filename, '.') : NULL;
+    if (!dot) return false;
+
+    size_t len = strlen(dot + 1);
+    if (len >= 5) return false;
+    for (size_t i = 0; i < len; i++) {
+        char c = dot[i + 1];
+        ext[i] = c >= 'A' && c <= 'Z' ? c + ('a' - 'A') : c;
+    }
+    ext[len] = '\0';
+    return true;
+}
+
+bool is_preview_image(const char *filename) {
+    char ext[5];
+    return read_image_extension(filename, ext) &&
+           (strcmp(ext, "png") == 0 || strcmp(ext, "jpg") == 0 ||
+            strcmp(ext, "jpeg") == 0 || strcmp(ext, "bmp") == 0 ||
+            strcmp(ext, "gif") == 0 || strcmp(ext, "tga") == 0);
+}
+
+bool is_svg_file(const char *filename) {
+    char ext[5];
+    return read_image_extension(filename, ext) && strcmp(ext, "svg") == 0;
+}
+
 const char *detect_syntax_lang(const char *filename) {
     if (!filename) return "text";
     const char *dot = strrchr(filename, '.');

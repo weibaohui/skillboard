@@ -13,8 +13,7 @@
 #define TOOL_SKILLS_DIR "skills"
 #define TOOL_SKILLS_SNAPSHOT "ALL-SKILLS"
 
-/* 在备份目录内选一个未被占用的时间戳快照路径，同秒重名时使用序号。 */
-static int snapshot_destination(const char *root, const char *tool, const char *skill,
+int hub_snapshot_destination(const char *root, const char *tool, const char *skill,
                                 char *out, size_t cap) {
     time_t now = time(NULL);
     struct tm tm_info;
@@ -44,7 +43,7 @@ static int backup_skill(const char *tool, const char *skill, const char *source)
     int rc = -1;
     if (sync_join(copy, sizeof(copy), stage, "snapshot") == 0 &&
         file_tree_copy(source, copy, false, NULL) == 0 &&
-        snapshot_destination(root, tool, skill, destination, sizeof(destination)) == 0) {
+        hub_snapshot_destination(root, tool, skill, destination, sizeof(destination)) == 0) {
         rc = rename(copy, destination);
     }
     sync_remove_tree(stage);
@@ -73,14 +72,23 @@ static int replace_skill(const char *source_root, const char *target_root,
     if (sync_join(replacement, sizeof(replacement), stage, "new") != 0 ||
         file_tree_copy(source, replacement, false, skill_skip_name) != 0) goto done;
 
-    /* 覆盖目标前先备份旧版本，备份失败就保留原状。 */
+    /* 收录只创建新版本。只有显式覆盖操作才备份并替换现有版本。 */
     struct stat current;
     if (lstat(target, &current) == 0) {
+        if (!target_label) {
+            rc = HUB_COLLECT_EXISTS;
+            goto done;
+        }
         if (!S_ISDIR(current.st_mode) || backup_skill(target_label, skill, target) != 0) goto done;
     } else if (errno != ENOENT) {
         goto done;
     }
-    rc = sync_replace_tree(stage, replacement, target);
+    if (target_label) {
+        rc = sync_replace_tree(stage, replacement, target);
+    } else {
+        rc = rename(replacement, target);
+        if (rc != 0 && lstat(target, &current) == 0) rc = HUB_COLLECT_EXISTS;
+    }
 done:
     sync_cleanup_stage(stage, rc);
     return rc;
@@ -100,6 +108,12 @@ static int delete_skill(const char *root, const char *skill, const char *label, 
     if (rc == 0) rc = rename(target, removed);
     if (sync_remove_tree(stage) != 0) return -1;
     return rc;
+}
+
+int hub_collect_to_master(const char *tool_skills_path, const char *skill_name) {
+    char hub[512];
+    if (hub_init_dirs(hub, sizeof(hub), NULL, 0) != 0) return -1;
+    return replace_skill(tool_skills_path, hub, skill_name, NULL);
 }
 
 int hub_promote_to_master(const char *tool_skills_path, const char *skill_name) {
@@ -164,7 +178,7 @@ int hub_clear_tool_skills(const char *tool_skills_path, const char *tool_name, i
     if (rc == 0 && count > 0) {
         rc = -1;
         if (hub_init_dirs(NULL, 0, backup, sizeof(backup)) == 0 &&
-            snapshot_destination(backup, tool_name, TOOL_SKILLS_SNAPSHOT, snapshot, sizeof(snapshot)) == 0 &&
+            hub_snapshot_destination(backup, tool_name, TOOL_SKILLS_SNAPSHOT, snapshot, sizeof(snapshot)) == 0 &&
             AI_MKDIR(snapshot) == 0) {
             /* 条目用 rename 移入快照：同盘瞬时完成，符号链接保持为链接，不会波及链接目标。 */
             for (int i = 0; i < count; i++) {

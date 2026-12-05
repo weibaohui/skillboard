@@ -5,6 +5,7 @@
 
 void start_hub_scan_thread(app_state_t *s);
 void start_adopt_all_thread(app_state_t *s);
+void start_collect_to_master_thread(app_state_t *s, const char *tool_skills_path, const char *skill_name);
 void start_copy_install_thread(app_state_t *s, const char *tool_skills_path,
                                const char *skill_name, const char *tool_name, int tool_idx);
 void start_sync_master_to_tool_thread(app_state_t *s, const char *tool_skills_path,

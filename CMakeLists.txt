@@ -14,6 +14,7 @@ set(CMAKE_C_STANDARD_REQUIRED ON)
 # CUI's option() calls pick these up).
 set(CUI_BUILD_EXAMPLES OFF)
 set(CUI_BUILD_TESTS OFF)
+set(CUI_IMAGE_ALL_FORMATS ON)
 
 add_subdirectory(CUI)
 add_subdirectory(vendor)
@@ -50,11 +51,16 @@ set(AI_SPACE_SRCS
     src/app_hub_tasks.c
     src/app_diff.c
     src/skill_diff.c
+    src/app_launcher.c
+    src/skill_file_ops.c
     src/view_about.c
     src/view_progress.c
     src/view_distribute.c
     src/view_uninstall.c
+    src/view_file_browser.c
+    src/view_file_menu.c
     src/view_file_editor.c
+    src/view_image_preview.c
     src/view_sync_settings.c
     src/view_dashboard.c
     src/view_common.c
@@ -87,6 +93,13 @@ set(AI_SPACE_SRCS
     src/hub_manager.c)
 
 add_executable(skillboard ${AI_SPACE_SRCS})
+
+if(APPLE)
+    enable_language(OBJC)
+    target_sources(skillboard PRIVATE src/app_window_macos.m src/image_preview_macos.m)
+    set_source_files_properties(src/app_window_macos.m src/image_preview_macos.m PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+    target_link_libraries(skillboard PRIVATE "-framework Cocoa" "-framework CoreGraphics")
+endif()
 
 # Window/taskbar icon on Windows: CUI's win32 backend loads resource ID 1
 if(WIN32)

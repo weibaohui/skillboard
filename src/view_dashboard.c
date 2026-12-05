@@ -8,8 +8,9 @@
 #include <time.h>
 #include "portability.h"
 
-void render_app_top_bar(cui_ctx *ui, app_state_t *s) {
-    cui_row(ui, .width = CUI_FILL, .height = CUI_PX(44), .pad_x = 16,
+void render_app_top_bar(cui_ctx *ui, app_state_t *s, const app_titlebar_t *titlebar) {
+    cui_row(ui, .width = CUI_FILL, .height = CUI_PX(titlebar->height),
+            .pad_left = titlebar->leading_padding, .pad_right = APP_TITLEBAR_PADDING,
             .align = CUI_ALIGN_CENTER, .bg = CUI_COLOR_SURFACE) {
 
         /* App identity */
@@ -21,10 +22,18 @@ void render_app_top_bar(cui_ctx *ui, app_state_t *s) {
                 cui_icon(ui, CUI_ICON_BOX, 18, CUI_COLOR_ACCENT_FOREGROUND);
             }
 
-            cui_text(ui, "SkillBoard", .font = CUI_FONT_DISPLAY, .size = 16);
+            cui_column(ui, .max_width = 320) {
+                cui_text(ui, titlebar->label, .font = CUI_FONT_DISPLAY, .size = 16,
+                         .width = CUI_FILL, .nowrap = true);
+            }
         }
 
-        cui_spacer(ui);
+        if (titlebar->paint_drag_region) {
+            cui_canvas(ui, "window_drag_region", CUI_FILL, CUI_FILL,
+                       titlebar->paint_drag_region, &titlebar->drag_view, sizeof(titlebar->drag_view));
+        } else {
+            cui_spacer(ui);
+        }
 
         /* Right: Running Status, Version, Hostname, Settings */
         cui_row(ui, .gap = 12, .align = CUI_ALIGN_CENTER) {

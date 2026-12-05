@@ -1,13 +1,17 @@
+#include "app_hub_tasks.h"
+#include "file_tree.h"
+#include "hub_paths.h"
 #include "skill_file_tree.h"
 #include "file_preview.h"
+#include "portability.h"
 #include "view_tool_skills.h"
-#include "view_file_editor.h"
+#include "view_file_browser.h"
 #include "view_uninstall.h"
 #include "view_common.h"
-#include "view_skill_tree.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 
 void select_active_skill(app_state_t *s, const char *skill_name, const char *skill_path) {
     strncpy(s->active_skill_name, skill_name, sizeof(s->active_skill_name) - 1);
@@ -16,40 +20,7 @@ void select_active_skill(app_state_t *s, const char *skill_name, const char *ski
     strncpy(s->active_skill_path, skill_path, sizeof(s->active_skill_path) - 1);
     s->active_skill_path[sizeof(s->active_skill_path) - 1] = '\0';
 
-    if (s->skill_file_tree) {
-        free_skill_file_tree(s->skill_file_tree);
-        free(s->skill_file_tree);
-        s->skill_file_tree = NULL;
-    }
-
-    s->skill_file_tree = build_skill_file_tree(skill_path, "", 0, 5);
-
-    /* Priority 1: SKILL.md */
-    char skill_md[1200];
-    snprintf(skill_md, sizeof(skill_md), "%s/SKILL.md", skill_path);
-    FILE *f = fopen(skill_md, "r");
-    if (f) {
-        fclose(f);
-        app_load_skill_file_force(s, skill_md, "SKILL.md");
-        return;
-    }
-
-    /* Priority 2: First non-directory file */
-    if (s->skill_file_tree) {
-        file_node_t *first_f = NULL;
-        for (int i = 0; i < s->skill_file_tree->child_count; i++) {
-            if (!s->skill_file_tree->children[i].is_dir) {
-                first_f = &s->skill_file_tree->children[i];
-                break;
-            }
-        }
-        if (first_f) {
-            app_load_skill_file_force(s, first_f->abs_path, first_f->name);
-            return;
-        }
-    }
-
-    app_load_skill_file_force(s, NULL, "");
+    app_show_skill_directory(s, &s->skill_file_tree, skill_path);
 }
 
 void open_tool_skills_page(app_state_t *s, const char *tool_name, const char *tool_path) {
@@ -77,23 +48,32 @@ void open_tool_skills_page(app_state_t *s, const char *tool_name, const char *to
     } else {
         s->active_skill_name[0] = '\0';
         s->active_skill_path[0] = '\0';
-        if (s->skill_file_tree) {
-            free_skill_file_tree(s->skill_file_tree);
-            free(s->skill_file_tree);
-            s->skill_file_tree = NULL;
-        }
-        app_load_skill_file_force(s, NULL, "");
+        app_show_skill_directory(s, &s->skill_file_tree, NULL);
     }
 
     s->current_page = PAGE_TOOL_SKILLS;
 }
 
-static void on_tool_skill_file_select(file_node_t *node, void *user_data) {
-    app_state_t *s = (app_state_t *)user_data;
-    if (s && node && !node->is_dir) {
-        app_select_skill_file(s, node->abs_path, node->name);
-        s->tool_detail_tab = 0;
+/* 窄屏下从文件树选中文件后，切回文件预览页签。 */
+static void show_file_preview_tab(app_state_t *s) {
+    s->tool_detail_tab = 0;
+}
+
+static void render_collect_skill(cui_ctx *ui, app_state_t *s) {
+    char hub[SYNC_PATH_CAP], target[SYNC_PATH_CAP];
+    struct stat st;
+    hub_get_custom_dirs(hub, sizeof(hub), NULL, 0);
+    if (!hub[0] && sync_expand("~/.skillboard/skills", hub, sizeof(hub)) != 0) return;
+
+    if (sync_join(target, sizeof(target), hub, s->active_skill_name) == 0 &&
+        lstat(target, &st) == 0 && S_ISDIR(st.st_mode)) {
+        cui_badge(ui, "已收录", .tone = CUI_TONE_SUCCESS, .size = CUI_SIZE_SM);
+    } else if (cui_button(ui, "收录", .variant = CUI_BUTTON_PRIMARY, .icon = ICON_COLLECT,
+                          .tooltip = s->active_skill_name,
+                          .disabled = s->hub_job || s->sync_is_busy || s->op_progress.active)) {
+        start_collect_to_master_thread(s, s->active_tool_path, s->active_skill_name);
     }
+    cui_gap(ui, 8);
 }
 
 void render_tool_skills_page(cui_ctx *ui, app_state_t *s) {
@@ -130,6 +110,7 @@ void render_tool_skills_page(cui_ctx *ui, app_state_t *s) {
         cui_gap(ui, 8);
 
         if (s->active_skill_name[0] != '\0') {
+            render_collect_skill(ui, s);
             if (cui_button(ui, "卸载", .variant = CUI_BUTTON_GHOST,
                            .icon = CUI_ICON_TRASH_2, .color = CUI_COLOR_DANGER)) {
                 s->show_uninstall_tool_modal = true;
@@ -206,7 +187,7 @@ void render_tool_skills_page(cui_ctx *ui, app_state_t *s) {
                             cui_tooltip(ui, tooltip);
                             if (clicked) {
                                 select_active_skill(s, sk->name, sk->path);
-                                s->tool_detail_tab = 0;
+                                show_file_preview_tab(s);
                             }
                             cui_pop_id(ui);
                         }
@@ -215,21 +196,16 @@ void render_tool_skills_page(cui_ctx *ui, app_state_t *s) {
             }
         }
 
-        if (!compact || tab == 2) {
-            /* Middle Pane: 技能目录结构树 (复用统一组件) */
-            skill_tree_view_opts_t tree_opts = {
-                .title = "文件树",
-                .selected_path = s->selected_file_path,
-                .match_by_rel_path = false,
-                .show_diff_badges = false,
-                .show_summary_badges = false,
-                .width = compact ? CUI_FILL : CUI_PX(220),
-            };
-            render_skill_file_tree_component(ui, s->skill_file_tree, &tree_opts, on_tool_skill_file_select, s);
-        }
-
-        if (!compact || tab == 0) {
-            render_skill_file_pane(ui, s, "tool", "从文件树选择要预览或编辑的文件");
-        }
+        /* Middle + Right Pane: 文件树和文件面板，窄屏下分属两个页签 */
+        file_browser_opts_t browser = {
+            .scope = "tool",
+            .title = "文件树",
+            .empty_hint = "从文件树选择要预览或编辑的文件",
+            .tree_width = compact ? CUI_FILL : CUI_PX(220),
+            .on_select = show_file_preview_tab,
+            .snapshot_tool = s->active_tool_name,
+        };
+        if (!compact || tab == 2) render_file_browser_tree(ui, s, &s->skill_file_tree, &browser);
+        if (!compact || tab == 0) render_file_browser_pane(ui, s, &browser);
     }
 }

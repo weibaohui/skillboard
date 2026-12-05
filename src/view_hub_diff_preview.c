@@ -1,6 +1,7 @@
 #include "view_hub_diff_preview.h"
 #include "app_hub_tasks.h"
 #include "file_preview.h"
+#include "file_tree.h"
 #include "view_common.h"
 
 #include <stdio.h>
@@ -8,7 +9,7 @@
 
 static void render_preview_toolbar(cui_ctx *ui, app_state_t *s,
                                    const hub_skill_entry_t *entry, const tool_copy_status_t *cur_tc,
-                                   const hub_diff_file_item_t *cur_file) {
+                                   const hub_diff_file_item_t *cur_file, bool is_raster, bool is_svg) {
     /* 预览工具栏保留文件状态和变更导航。 */
     cui_row(ui, .width = CUI_FILL, .align = CUI_ALIGN_CENTER) {
         cui_row(ui, .gap = 8, .align = CUI_ALIGN_CENTER) {
@@ -23,15 +24,15 @@ static void render_preview_toolbar(cui_ctx *ui, app_state_t *s,
                 } else if (cur_file->status == DIFF_FILE_MODIFIED) {
                     char m_info[64];
                     snprintf(m_info, sizeof(m_info), "+%d / -%d 行改动", cur_file->added_lines, cur_file->removed_lines);
-                    cui_badge(ui, m_info, .tone = CUI_TONE_WARNING, .size = CUI_SIZE_SM);
+                    cui_badge(ui, is_raster ? "图片已修改" : m_info, .tone = CUI_TONE_WARNING, .size = CUI_SIZE_SM);
                 } else if (cur_file->status == DIFF_FILE_ADDED) {
                     char a_info[64];
                     snprintf(a_info, sizeof(a_info), "+%d 行 (本地新增)", cur_file->added_lines);
-                    cui_badge(ui, a_info, .tone = CUI_TONE_SUCCESS, .size = CUI_SIZE_SM);
+                    cui_badge(ui, is_raster ? "本地新增" : a_info, .tone = CUI_TONE_SUCCESS, .size = CUI_SIZE_SM);
                 } else if (cur_file->status == DIFF_FILE_DELETED) {
                     char d_info[64];
                     snprintf(d_info, sizeof(d_info), "-%d 行 (副本缺失)", cur_file->removed_lines);
-                    cui_badge(ui, d_info, .tone = CUI_TONE_DANGER, .size = CUI_SIZE_SM);
+                    cui_badge(ui, is_raster ? "副本缺失" : d_info, .tone = CUI_TONE_DANGER, .size = CUI_SIZE_SM);
                 }
             }
         }
@@ -53,21 +54,90 @@ static void render_preview_toolbar(cui_ctx *ui, app_state_t *s,
         }
     }
 
-    cui_row(ui, .width = CUI_FILL, .align = CUI_ALIGN_CENTER) {
-        /* 可在预览和源码间切换。 */
-        if (cur_file && cur_file->status == DIFF_FILE_MODIFIED) {
-            static const char *diff_modes[] = { "左右分屏", "单列内联" };
-            int d_mode_int = (int)s->diff_mode;
-            if (cui_tabs(ui, "diff_view_mode_tabs", diff_modes, 2, &d_mode_int)) {
-                s->diff_mode = (cui_diff_mode)d_mode_int;
+    if (is_svg) {
+        static const char *svg_modes[] = { "图片预览", "源码" };
+        cui_tabs(ui, "diff_svg_mode_tabs", svg_modes, 2, &s->diff_svg_mode);
+    }
+
+    if (!is_raster && (!is_svg || s->diff_svg_mode == 1) && cur_file) {
+        cui_row(ui, .width = CUI_FILL, .align = CUI_ALIGN_CENTER) {
+            if (cur_file->status == DIFF_FILE_MODIFIED) {
+                static const char *diff_modes[] = { "左右分屏", "单列内联" };
+                int d_mode_int = (int)s->diff_mode;
+                if (cui_tabs(ui, "diff_view_mode_tabs", diff_modes, 2, &d_mode_int)) {
+                    s->diff_mode = (cui_diff_mode)d_mode_int;
+                }
+            } else if (cur_file->status == DIFF_FILE_IN_SYNC) {
+                static const char *sync_modes[] = { "文档预览", "双栏比对" };
+                cui_tabs(ui, "sync_view_mode_tabs", sync_modes, 2, &s->diff_sync_view_mode);
             }
-        } else if (cur_file && cur_file->status == DIFF_FILE_IN_SYNC) {
-            static const char *sync_modes[] = { "文档预览", "双栏比对" };
-            cui_tabs(ui, "sync_view_mode_tabs", sync_modes, 2, &s->diff_sync_view_mode);
         }
     }
 
     cui_separator(ui);
+}
+
+void clear_hub_diff_images(cui_ctx *ui, app_state_t *s) {
+    clear_image_preview(ui, &s->diff_master_image);
+    clear_image_preview(ui, &s->diff_tool_image);
+    s->diff_images_loaded = false;
+}
+
+static void load_diff_image(cui_ctx *ui, image_preview_t *image, const char *root, const char *rel_path) {
+    char path[SYNC_PATH_CAP];
+    if (sync_join(path, sizeof(path), root, rel_path) == 0) {
+        load_image_preview(ui, image, path);
+    }
+}
+
+static void render_diff_image(cui_ctx *ui, const char *id, const char *title,
+                              image_preview_t *image, bool is_svg) {
+    cui_column(ui, .width = CUI_FILL, .height = CUI_FILL, .gap = 6) {
+        cui_row(ui, .width = CUI_FILL, .align = CUI_ALIGN_CENTER, .wrap = true) {
+            cui_label(ui, title);
+            if (image->texture && !is_svg) {
+                cui_spacer(ui);
+                cui_textf(ui, "%d × %d", image->width, image->height);
+            }
+        }
+        render_image_preview(ui, id, image);
+    }
+}
+
+static void render_diff_images(cui_ctx *ui, app_state_t *s, const hub_skill_entry_t *entry,
+                               const tool_copy_status_t *copy, const hub_diff_file_item_t *file,
+                               bool is_svg) {
+    if (!file) {
+        cui_text(ui, "无法加载图片", .color = CUI_COLOR_TEXT_SECONDARY);
+        return;
+    }
+
+    bool show_master = file->status != DIFF_FILE_ADDED;
+    bool show_copy = file->status == DIFF_FILE_ADDED || file->status == DIFF_FILE_MODIFIED;
+    if (!s->diff_images_loaded) {
+        if (show_master && entry->in_hub) {
+            load_diff_image(ui, &s->diff_master_image, entry->hub_path, file->rel_path);
+        }
+        if (show_copy && copy && copy->exists) {
+            load_diff_image(ui, &s->diff_tool_image, copy->skill_path, file->rel_path);
+        }
+        s->diff_images_loaded = true;
+    }
+
+    cui_push_id(ui, entry->skill_name);
+    cui_push_id(ui, file->rel_path);
+    cui_push_id_int(ui, s->selected_hub_tool_idx);
+    cui_row(ui, .width = CUI_FILL, .height = CUI_FILL, .gap = 12) {
+        if (show_master) render_diff_image(ui, "master_image", "主版本库", &s->diff_master_image, is_svg);
+        if (show_copy) {
+            char title[160];
+            snprintf(title, sizeof(title), "工具副本 · %s", copy ? copy->tool_name : "");
+            render_diff_image(ui, "tool_image", title, &s->diff_tool_image, is_svg);
+        }
+    }
+    cui_pop_id(ui);
+    cui_pop_id(ui);
+    cui_pop_id(ui);
 }
 
 static void render_compare_files(cui_ctx *ui, app_state_t *s, const hub_skill_entry_t *entry,
@@ -182,7 +252,14 @@ void render_hub_diff_preview(cui_ctx *ui, app_state_t *s, const hub_skill_entry_
                 break;
             }
         }
-        render_preview_toolbar(ui, s, entry, cur_tc, cur_file);
-        render_preview_content(ui, s, entry, cur_tc, cur_file);
+        bool is_raster = is_preview_image(s->diff_file_rel);
+        bool is_svg = is_preview_svg(s->diff_file_rel);
+        if (!s->diff_images_loaded) clear_hub_diff_images(ui, s);
+        render_preview_toolbar(ui, s, entry, cur_tc, cur_file, is_raster, is_svg);
+        if (is_raster || (is_svg && s->diff_svg_mode == 0)) {
+            render_diff_images(ui, s, entry, cur_tc, cur_file, is_svg);
+        } else {
+            render_preview_content(ui, s, entry, cur_tc, cur_file);
+        }
     }
 }

@@ -47,6 +47,7 @@ void app_load_skill_file_force(app_state_t *s, const char *path, const char *nam
     s->selected_file_is_binary = false;
     s->selected_file_editable = false;
     s->selected_file_dirty = false;
+    s->selected_file_image_loaded = false;
 
     if (!path || path[0] == '\0') {
         s->selected_file_path[0] = '\0';
@@ -54,19 +55,29 @@ void app_load_skill_file_force(app_state_t *s, const char *path, const char *nam
         return;
     }
 
-    snprintf(s->selected_file_path, sizeof(s->selected_file_path), "%s", path);
+    if (path != s->selected_file_path) {
+        snprintf(s->selected_file_path, sizeof(s->selected_file_path), "%s", path);
+    }
     if (name && name[0] != '\0') {
-        snprintf(s->selected_file_name, sizeof(s->selected_file_name), "%s", name);
+        if (name != s->selected_file_name) {
+            snprintf(s->selected_file_name, sizeof(s->selected_file_name), "%s", name);
+        }
     } else {
         const char *slash = strrchr(path, '/');
         snprintf(s->selected_file_name, sizeof(s->selected_file_name), "%s", slash ? slash + 1 : path);
+    }
+
+    if (is_preview_image(s->selected_file_path)) {
+        s->selected_file_is_binary = true;
+        return;
     }
 
     s->selected_file_content = read_file_for_edit(
         path, EDIT_FILE_MAX_BYTES, EDIT_FILE_HEADROOM, EDIT_FILE_MIN_CAP,
         &s->selected_file_cap, &s->selected_file_size, &s->selected_file_lines,
         &s->selected_file_is_binary, &s->selected_file_editable);
-    s->doc_render_mode = is_markdown_file(s->selected_file_name) ? 0 : 1;
+    s->doc_render_mode = (is_markdown_file(s->selected_file_name) ||
+                          is_preview_svg(s->selected_file_path)) ? 0 : 1;
 }
 
 void app_select_skill_file(app_state_t *s, const char *path, const char *name) {
@@ -82,6 +93,25 @@ void app_select_skill_file(app_state_t *s, const char *path, const char *name) {
     app_load_skill_file_force(s, path, name);
 }
 
+void clear_selected_file_image(cui_ctx *ui, app_state_t *s) {
+    clear_image_preview(ui, &s->selected_file_image);
+    s->selected_file_image_loaded = false;
+}
+
+void app_refresh_active_skill_tokens(app_state_t *s) {
+    if (!s) return;
+    /* 同步刷新当前工具技能项的 Token 估算与主仓矩阵状态。 */
+    for (int i = 0; i < s->skill_count; i++) {
+        if (strcmp(s->skill_items[i].name, s->active_skill_name) == 0) {
+            skill_measure_directory_tokens(s->skill_items[i].path,
+                                           s->skill_items[i].name,
+                                           &s->skill_items[i].tokens);
+            break;
+        }
+    }
+    s->hub_matrix_loaded = false;
+}
+
 bool app_save_active_skill_file(cui_ctx *ui, app_state_t *s) {
     if (!s || !s->selected_file_path[0] || !s->selected_file_editable || !s->selected_file_content) {
         return false;
@@ -95,30 +125,49 @@ bool app_save_active_skill_file(cui_ctx *ui, app_state_t *s) {
     s->selected_file_lines = count_lines(s->selected_file_content);
     s->selected_file_dirty = false;
 
-    /* 同步刷新当前工具技能项的 Token 估算与主仓矩阵状态。 */
-    for (int i = 0; i < s->skill_count; i++) {
-        if (strcmp(s->skill_items[i].name, s->active_skill_name) == 0) {
-            skill_measure_directory_tokens(s->skill_items[i].path,
-                                           s->skill_items[i].name,
-                                           &s->skill_items[i].tokens);
-            break;
-        }
-    }
-    s->hub_matrix_loaded = false;
+    app_refresh_active_skill_tokens(s);
     if (ui) cui_toast(ui, "已保存修改", .tone = CUI_TONE_SUCCESS);
     return true;
 }
 
 void render_skill_file_pane(cui_ctx *ui, app_state_t *s, const char *scope_id, const char *empty_hint) {
+    bool is_svg = is_preview_svg(s->selected_file_path);
+    bool is_raster = is_preview_image(s->selected_file_path);
+    bool is_image = is_raster || is_svg;
+    image_preview_t *image = &s->selected_file_image;
+    if (is_raster && !s->selected_file_image_loaded) {
+        load_image_preview(ui, image, s->selected_file_path);
+        /* 小图标适度放大，仍可用查看器的适应窗口按钮展开。 */
+        int longest = image->width > image->height ? image->width : image->height;
+        if (image->texture && longest <= 128) {
+            float zoom = 160.0f / longest;
+            image->view = (cui_image_view){
+                .zoom = zoom < 4.0f ? zoom : 4.0f,
+                .cx = image->width * 0.5f,
+                .cy = image->height * 0.5f,
+            };
+        }
+        s->selected_file_image_loaded = true;
+    } else if (!is_image && image->texture) {
+        clear_selected_file_image(ui, s);
+    }
+
     cui_card(ui, .width = CUI_FILL, .height = CUI_FILL, .pad = 14, .gap = 10) {
-        bool is_md = is_markdown_file(s->selected_file_name);
-        bool is_script = is_script_file(s->selected_file_name);
+        bool is_md = !is_image && is_markdown_file(s->selected_file_name);
+        bool is_script = !is_image && is_script_file(s->selected_file_name);
 
         cui_row(ui, .width = CUI_FILL, .align = CUI_ALIGN_CENTER, .gap = 8) {
-            cui_icon(ui, CUI_ICON_FILE_TEXT, 18, CUI_COLOR_ACCENT);
+            cui_icon(ui, is_image ? CUI_ICON_IMAGE : CUI_ICON_FILE_TEXT, 18, CUI_COLOR_ACCENT);
             cui_label(ui, s->selected_file_name[0] ? s->selected_file_name : "选择文件");
 
-            if (is_md) {
+            if (is_image) {
+                cui_badge(ui, is_svg ? "SVG" : "图片", .tone = CUI_TONE_ACCENT, .size = CUI_SIZE_SM);
+                if (is_raster && image->texture) {
+                    char size[32];
+                    format_size(image->size, size, sizeof(size));
+                    cui_textf(ui, "%d × %d px · %s", image->width, image->height, size);
+                }
+            } else if (is_md) {
                 cui_badge(ui, "Markdown", .tone = CUI_TONE_ACCENT, .size = CUI_SIZE_SM);
             } else if (is_script) {
                 cui_badge(ui, "脚本文件", .tone = CUI_TONE_SUCCESS, .size = CUI_SIZE_SM);
@@ -130,7 +179,7 @@ void render_skill_file_pane(cui_ctx *ui, app_state_t *s, const char *scope_id, c
                 cui_badge(ui, "未保存", .tone = CUI_TONE_WARNING, .size = CUI_SIZE_SM);
             }
 
-            if (s->selected_file_path[0] != '\0') {
+            if (!is_image && s->selected_file_path[0] != '\0') {
                 size_t cur_len = (!s->selected_file_is_binary && s->selected_file_content)
                     ? strlen(s->selected_file_content)
                     : s->selected_file_size;
@@ -165,11 +214,13 @@ void render_skill_file_pane(cui_ctx *ui, app_state_t *s, const char *scope_id, c
             }
         }
 
-        if (is_md && s->selected_file_editable) {
+        if ((is_md && s->selected_file_editable) ||
+            (is_svg && s->selected_file_content && !s->selected_file_is_binary)) {
             static const char *doc_modes[] = { "预览", "编辑" };
+            static const char *svg_modes[] = { "图片预览", "源码" };
             char tabs_id[64];
             snprintf(tabs_id, sizeof(tabs_id), "%s_doc_mode_tabs", scope_id);
-            cui_tabs(ui, tabs_id, doc_modes, 2, &s->doc_render_mode);
+            cui_tabs(ui, tabs_id, is_svg ? svg_modes : doc_modes, 2, &s->doc_render_mode);
         }
 
         if (s->selected_file_path[0] != '\0') {
@@ -187,6 +238,18 @@ void render_skill_file_pane(cui_ctx *ui, app_state_t *s, const char *scope_id, c
                 cui_text(ui, empty_hint ? empty_hint : "从文件树选择要预览的文件",
                          .color = CUI_COLOR_TEXT_MUTED);
             }
+        } else if (is_raster || (is_svg && s->doc_render_mode == 0)) {
+            if (is_svg && !s->selected_file_image_loaded) {
+                if (s->selected_file_dirty && s->selected_file_content) {
+                    load_svg_source_preview(ui, image, s->selected_file_content);
+                } else {
+                    load_image_preview(ui, image, s->selected_file_path);
+                }
+                s->selected_file_image_loaded = true;
+            }
+            cui_push_id(ui, scope_id);
+            render_image_preview(ui, s->selected_file_path, image);
+            cui_pop_id(ui);
         } else if (s->selected_file_is_binary) {
             cui_column(ui, .width = CUI_FILL, .height = CUI_FILL,
                        .align = CUI_ALIGN_CENTER, .justify = CUI_JUSTIFY_CENTER) {
@@ -215,6 +278,7 @@ void render_skill_file_pane(cui_ctx *ui, app_state_t *s, const char *scope_id, c
                     .placeholder = "在此输入文件内容...");
                 if (r.changed) {
                     s->selected_file_dirty = true;
+                    if (is_svg) s->selected_file_image_loaded = false;
                 }
 
                 cui_row(ui, .width = CUI_FILL, .align = CUI_ALIGN_CENTER, .gap = 12) {

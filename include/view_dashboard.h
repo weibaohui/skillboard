@@ -3,9 +3,9 @@
 
 #include <cui/cui.h>
 #include "app_state.h"
+#include "app_window.h"
 
-/* Render global top status bar (Window Title, App Info, Node status, Clock) */
-void render_app_top_bar(cui_ctx *ui, app_state_t *s);
+void render_app_top_bar(cui_ctx *ui, app_state_t *s, const app_titlebar_t *titlebar);
 
 /* Render full Dashboard Page (Hero Banner, Topology Diagram, Tasks, Actions, KPIs) */
 void render_dashboard_page(cui_ctx *ui, app_state_t *s);

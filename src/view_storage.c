@@ -1,26 +1,16 @@
 #include "view_storage.h"
 #include "view_common.h"
+#include "app_launcher.h"
 #include "file_tree.h"
 
 #include <stdio.h>
-#include <stdlib.h>
 
-/* Cross-platform open folder in system file manager */
-static void open_folder_in_explorer(const char *path) {
+/* 在系统文件管理器中打开目录，失败时给出提示。 */
+static void open_folder_in_explorer(cui_ctx *ui, const char *path) {
     if (!path || !path[0]) return;
-#ifdef __APPLE__
-    char cmd[1024];
-    snprintf(cmd, sizeof(cmd), "open \"%s\" &", path);
-    system(cmd);
-#elif defined(_WIN32)
-    char cmd[1024];
-    snprintf(cmd, sizeof(cmd), "explorer \"%s\"", path);
-    system(cmd);
-#else
-    char cmd[1024];
-    snprintf(cmd, sizeof(cmd), "xdg-open \"%s\" &", path);
-    system(cmd);
-#endif
+    if (!app_reveal_path(path)) {
+        cui_toast(ui, "无法打开目录，请检查系统是否提供文件管理器", .tone = CUI_TONE_WARNING);
+    }
 }
 
 static const char *backup_path(const app_state_t *s) {
@@ -149,7 +139,7 @@ void render_storage_page(cui_ctx *ui, app_state_t *s) {
                 cui_push_id(ui, "storage_cache");
                 if (cui_button(ui, "打开目录", .variant = CUI_BUTTON_GHOST,
                                .icon = CUI_ICON_FOLDER_OPEN, .size = CUI_SIZE_SM)) {
-                    open_folder_in_explorer(cache_dir);
+                    open_folder_in_explorer(ui, cache_dir);
                 }
                 if (cui_button(ui, "清理缓存", .variant = CUI_BUTTON_SECONDARY,
                                .icon = CUI_ICON_TRASH_2, .size = CUI_SIZE_SM, .disabled = busy || !has_cache)) {
@@ -169,7 +159,7 @@ void render_storage_page(cui_ctx *ui, app_state_t *s) {
                 cui_push_id(ui, "storage_snapshots");
                 if (cui_button(ui, "打开目录", .variant = CUI_BUTTON_GHOST,
                                .icon = CUI_ICON_FOLDER_OPEN, .size = CUI_SIZE_SM)) {
-                    open_folder_in_explorer(backup_dir);
+                    open_folder_in_explorer(ui, backup_dir);
                 }
                 if (cui_button(ui, "清理旧快照", .variant = CUI_BUTTON_SECONDARY, .icon = CUI_ICON_TRASH_2,
                                .size = CUI_SIZE_SM, .disabled = busy || st->snapshot_count <= 3)) {

@@ -3,6 +3,7 @@
 #include "app_sync.h"
 #include "view_uninstall.h"
 #include "view_file_editor.h"
+#include "view_file_menu.h"
 #include "view_distribute.h"
 #include "view_progress.h"
 #include "app_settings.h"
@@ -21,6 +22,7 @@
 #include "view_tool_skills.h"
 #include "view_hub_matrix.h"
 #include "view_hub_diff.h"
+#include "view_hub_diff_preview.h"
 #include "view_master_hub.h"
 #include "view_settings.h"
 #include "view_sync.h"
@@ -31,12 +33,20 @@ const char *const g_skillboard_version = SKILLBOARD_VERSION;
 
 /* -------------------- Main Frame Dispatcher -------------------- */
 
-static void frame(cui_ctx *ui, void *user) {
-    app_state_t *s = (app_state_t *)user;
-
+static void frame(cui_ctx *ui, app_state_t *s, app_titlebar_t *titlebar) {
     app_storage_begin_frame(s);
     app_sync_poll(s);
     app_hub_tasks_poll(s);
+
+    if (s->hub_subview != HUB_SUBVIEW_DIFF ||
+        (s->current_page != PAGE_ALL_SKILLS && s->current_page != PAGE_HUB_MATRIX)) {
+        clear_hub_diff_images(ui, s);
+    }
+    if (s->current_page != PAGE_TOOL_SKILLS &&
+        !(s->hub_subview == HUB_SUBVIEW_EXPLORER &&
+          (s->current_page == PAGE_ALL_SKILLS || s->current_page == PAGE_HUB_MATRIX))) {
+        clear_selected_file_image(ui, s);
+    }
 
     /* Global keyboard shortcut: Ctrl+J (or Cmd+J) toggles Dark / Light theme */
     if (!cui_wants_keyboard(ui)) {
@@ -48,9 +58,12 @@ static void frame(cui_ctx *ui, void *user) {
     }
 
     apply_workspace_theme(ui);
+#ifdef __APPLE__
+    app_window_update_titlebar(titlebar, cui_get_theme_mode(ui) == CUI_THEME_DARK);
+#endif
     cui_column(ui, .width = CUI_FILL, .height = CUI_FILL, .gap = 0, .bg = CUI_COLOR_BACKGROUND) {
         /* Global Top Status Bar */
-        render_app_top_bar(ui, s);
+        render_app_top_bar(ui, s, titlebar);
         cui_separator(ui);
 
         /* Main Workspace Row */
@@ -96,6 +109,7 @@ static void frame(cui_ctx *ui, void *user) {
     render_remove_master_modal(ui, s);
     render_clear_tool_modal(ui, s);
     render_unsaved_file_modal(ui, s);
+    render_file_menu_dialog(ui, s);
 }
 
 int main(int argc, char **argv) {
@@ -261,6 +275,10 @@ int main(int argc, char **argv) {
         accent = CUI_ACCENT_ORANGE;
     }
 
+    bool integrate_titlebar = false;
+#ifdef __APPLE__
+    integrate_titlebar = app_window_can_integrate_titlebar();
+#endif
     cui_app *app = cui_app_create(&(cui_app_desc){
         .title = custom_title ? custom_title : "SkillBoard 本地工具与技能管理器",
         .app_id = "com.weibaohui.skillboard",
@@ -268,6 +286,7 @@ int main(int argc, char **argv) {
         .height = 780,
         .min_width = 960,
         .min_height = 620,
+        .hidden = integrate_titlebar,
         .theme = s.dark_theme ? CUI_THEME_DARK : CUI_THEME_LIGHT,
         .accent = accent,
     });
@@ -279,6 +298,15 @@ int main(int argc, char **argv) {
         if (s.records) free(s.records);
         return 1;
     }
+
+    app_titlebar_t titlebar = {
+        .height = APP_TITLEBAR_HEIGHT,
+        .leading_padding = APP_TITLEBAR_PADDING,
+        .label = integrate_titlebar && custom_title && custom_title[0] ? custom_title : "SkillBoard",
+    };
+#ifdef __APPLE__
+    if (integrate_titlebar) app_window_show_integrated(app, &titlebar);
+#endif
 
     /* Resolve the CJK fallback font: working directory first (dev layout), then
      * beside the executable, then .app-bundle Resources/, then ~/.skillboard */
@@ -317,11 +345,13 @@ int main(int argc, char **argv) {
             font_done = true;
         }
 
-        frame(ui, &s);
+        frame(ui, &s, &titlebar);
     }
 
     app_sync_shutdown(&s);
     app_hub_tasks_shutdown(&s);
+    clear_hub_diff_images(cui_app_ui(app), &s);
+    clear_selected_file_image(cui_app_ui(app), &s);
     cui_app_destroy(app);
 
     if (s.records) {

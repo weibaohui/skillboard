@@ -10,8 +10,13 @@ void app_load_skill_file_force(app_state_t *s, const char *path, const char *nam
 /* 切换选中文件；若当前存在未保存修改则弹出确认框。 */
 void app_select_skill_file(app_state_t *s, const char *path, const char *name);
 
+void clear_selected_file_image(cui_ctx *ui, app_state_t *s);
+
 /* 原子保存当前编辑中的文件，并刷新 Token 与主仓状态。 */
 bool app_save_active_skill_file(cui_ctx *ui, app_state_t *s);
+
+/* 技能目录内容变化后，刷新当前技能项的 Token 估算与主仓矩阵状态。 */
+void app_refresh_active_skill_tokens(app_state_t *s);
 
 /* 渲染右侧文件预览/编辑面板（支持预览、编辑、实时 Token 与状态栏）。 */
 void render_skill_file_pane(cui_ctx *ui, app_state_t *s, const char *scope_id, const char *empty_hint);

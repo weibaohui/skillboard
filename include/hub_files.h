@@ -1,9 +1,16 @@
 #ifndef HUB_FILES_H
 #define HUB_FILES_H
 
+#include <stddef.h>
+
+/* 在备份目录内选一个未被占用的时间戳快照路径（<时间>_<tool>_<skill>），同秒重名时使用序号。 */
+int hub_snapshot_destination(const char *root, const char *tool, const char *skill, char *out, size_t cap);
+
 /* 备份目录与技能目录不在同一文件系统，条目无法移入快照。 */
 enum { HUB_CLEAR_CROSS_DEVICE = -2 };
+enum { HUB_COLLECT_EXISTS = 1 };
 
+int hub_collect_to_master(const char *tool_skills_path, const char *skill_name);
 int hub_promote_to_master(const char *tool_skills_path, const char *skill_name);
 int hub_sync_master_to_tool(const char *tool_skills_path, const char *skill_name, const char *tool_name);
 int hub_uninstall_skill_from_tool(const char *tool_skills_path, const char *skill_name, const char *tool_name);

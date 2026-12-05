@@ -81,6 +81,8 @@ void load_hub_diff(app_state_t *s, const char *skill_name, int tool_idx, const c
     if (!s || !skill_name) return;
 
     clear_diff_texts(s);
+    s->diff_images_loaded = false;
+    s->diff_svg_mode = 0;
     if (skill_name != s->selected_hub_skill)
         snprintf(s->selected_hub_skill, sizeof(s->selected_hub_skill), "%s", skill_name);
     s->selected_hub_tool_idx = tool_idx;
@@ -90,6 +92,8 @@ void load_hub_diff(app_state_t *s, const char *skill_name, int tool_idx, const c
     else if (rel_file != s->diff_file_rel)
         snprintf(s->diff_file_rel, sizeof(s->diff_file_rel), "%s", rel_file);
     s->diff_current_change = 0;
+
+    if (is_preview_image(s->diff_file_rel)) return;
 
     const hub_skill_entry_t *entry = hub_find_skill(&s->hub_matrix, skill_name);
     if (!entry) return;

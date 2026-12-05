@@ -3,6 +3,7 @@
 
 #include "app_state.h"
 
+void clear_hub_diff_images(cui_ctx *ui, app_state_t *s);
 void render_hub_diff_preview(cui_ctx *ui, app_state_t *s, const hub_skill_entry_t *entry);
 
 #endif

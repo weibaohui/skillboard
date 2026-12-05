@@ -5,6 +5,7 @@
 #include <stddef.h>
 #include <sqlite3.h>
 #include <cui/cui.h>
+#include "view_image_preview.h"
 #include "models.h"
 #include "version.h"
 #include "skill_scanner.h"
@@ -108,6 +109,15 @@ typedef struct {
     char last_checked_at[32];
 } dep_check_state_t;
 
+/* 文件树右键菜单带出的弹窗类型 */
+typedef enum {
+    FILE_MENU_NONE = 0,
+    FILE_MENU_RENAME,
+    FILE_MENU_NEW_FILE,
+    FILE_MENU_NEW_FOLDER,
+    FILE_MENU_DELETE,
+} file_menu_action_t;
+
 typedef struct app_state_t {
     sqlite3 *db;
     char db_path[512];
@@ -153,6 +163,10 @@ typedef struct app_state_t {
     char diff_file_rel[256];    /* Relative path e.g. "SKILL.md" */
     char *diff_old_text;        /* Master Hub text */
     char *diff_new_text;        /* Tool copy text */
+    image_preview_t diff_master_image;
+    image_preview_t diff_tool_image;
+    bool diff_images_loaded;
+    int diff_svg_mode;          /* 0: 图片预览, 1: 源码 */
     int diff_current_change;    /* Selected change index for cui_diff_view */
     cui_diff_mode diff_mode;    /* CUI_DIFF_SPLIT (0) or CUI_DIFF_INLINE (1) */
     int diff_sync_view_mode;    /* 0: 文档预览, 1: 双栏比对 */
@@ -179,6 +193,8 @@ typedef struct app_state_t {
     /* Selected file state */
     char selected_file_path[1024];
     char selected_file_name[128];
+    image_preview_t selected_file_image;
+    bool selected_file_image_loaded;
     char *selected_file_content;
     size_t selected_file_cap;
     size_t selected_file_size;
@@ -238,6 +254,17 @@ typedef struct app_state_t {
     bool show_clear_tool_modal;
     char clear_tool_name[128];
     char clear_tool_path[512];
+
+    /* 文件树右键菜单带出的弹窗：重命名、新建、删除确认 */
+    bool show_file_menu_dialog;
+    int file_menu_action;               /* file_menu_action_t */
+    file_node_t **file_menu_tree;       /* 弹窗针对的那棵文件树 */
+    void (*file_menu_on_select)(struct app_state_t *s);  /* 文件浏览器在选中文件后的附加处理 */
+    char file_menu_tool[128];           /* 删除时快照名里记的工具名 */
+    char file_menu_path[512];           /* 目标条目相对技能目录的路径；从空白处新建时为空 */
+    char file_menu_parent[512];         /* 重命名、删除：条目所在的文件夹；新建：右键点中的文件夹。空串表示技能根目录 */
+    char file_menu_name[128];           /* 弹窗输入框里的名字 */
+    char file_menu_error[160];          /* 弹窗输入框下方的错误提示 */
 
     /* Master repository removal confirmation */
     bool show_remove_master_modal;

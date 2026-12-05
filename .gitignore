@@ -20,3 +20,5 @@ data/*.db-shm
 /test_tool_clear
 /test_skill_tokens
 /test_file_edit
+/test_file_ops
+/test_launcher

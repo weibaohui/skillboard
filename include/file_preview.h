@@ -14,6 +14,8 @@ char *read_file_for_edit(const char *file_path, size_t max_bytes, size_t headroo
                          bool *out_is_binary, bool *out_editable);
 /* 原子写入文件（同目录临时文件 + rename）。成功返回 0，失败返回 -1。 */
 int write_file_atomic(const char *file_path, const char *content, size_t len);
+bool is_preview_image(const char *filename);
+bool is_svg_file(const char *filename);
 const char *detect_syntax_lang(const char *filename);
 
 #endif

@@ -6,6 +6,16 @@
 #include "skill_scanner.h"
 #include "app_state.h"
 
+/* Callback signature when a file node in the tree is selected */
+typedef void (*skill_tree_on_select_fn)(file_node_t *node, void *user_data);
+
+/*
+ * Callback signature for the context menu: called while a context menu is open on a node,
+ * so the implementation draws cui_menu_item()s. node is NULL when the menu opens on the
+ * blank area of the tree, i.e. on the skill root directory itself.
+ */
+typedef void (*skill_tree_on_context_fn)(file_node_t *node, void *user_data);
+
 /* Configuration options for the reusable skill file tree component */
 typedef struct {
     const char *title;              /* e.g. "目录结构树" or "技能文件结构树" */
@@ -20,10 +30,8 @@ typedef struct {
     int summary_total_added_lines;
     int summary_total_removed_lines;
     cui_size width;                 /* fixed or fill, defaults to 280 points */
+    skill_tree_on_context_fn on_context_menu;  /* optional: right-click menu; also on the blank area with node == NULL */
 } skill_tree_view_opts_t;
-
-/* Callback signature when a file node in the tree is selected */
-typedef void (*skill_tree_on_select_fn)(file_node_t *node, void *user_data);
 
 /*
  * Builds a hierarchical file_node_t tree from a flat hub_skill_diff_manifest_t.

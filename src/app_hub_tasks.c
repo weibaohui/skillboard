@@ -10,7 +10,7 @@
 
 typedef enum {
     HUB_SCAN, HUB_INSTALL, HUB_OVERWRITE, HUB_PROMOTE, HUB_BROADCAST,
-    HUB_ADOPT_ALL, HUB_DISTRIBUTE, HUB_DISTRIBUTE_ALL
+    HUB_ADOPT_ALL, HUB_DISTRIBUTE, HUB_DISTRIBUTE_ALL, HUB_COLLECT
 } hub_action_t;
 
 typedef struct app_hub_job {
@@ -35,6 +35,8 @@ static int run_hub_operation(app_hub_job_t *job) {
         return hub_sync_master_to_tool(job->path, job->skill, job->tool);
     case HUB_PROMOTE:
         return hub_promote_to_master(job->path, job->skill);
+    case HUB_COLLECT:
+        return hub_collect_to_master(job->path, job->skill);
     case HUB_BROADCAST:
         return hub_broadcast_skill(job->current_matrix, job->skill, &job->count);
     case HUB_ADOPT_ALL:
@@ -97,7 +99,7 @@ static void start_hub_job(app_state_t *s, hub_action_t action, const char *path,
             [HUB_INSTALL] = "正在安装技能", [HUB_OVERWRITE] = "正在更新工具副本",
             [HUB_PROMOTE] = "正在采纳技能", [HUB_BROADCAST] = "正在广播主版本",
             [HUB_ADOPT_ALL] = "正在全量收录", [HUB_DISTRIBUTE] = "正在分发技能",
-            [HUB_DISTRIBUTE_ALL] = "正在全量分发"
+            [HUB_DISTRIBUTE_ALL] = "正在全量分发", [HUB_COLLECT] = "正在收录技能"
         };
         s->op_progress.active = true;
         s->op_progress.percent = 0.05f;
@@ -109,6 +111,11 @@ static void start_hub_job(app_state_t *s, hub_action_t action, const char *path,
 
 static void finish_hub_job(app_state_t *s, const app_hub_job_t *job) {
     if (job->result != 0) {
+        if (job->action == HUB_COLLECT) {
+            app_set_toast(s, job->result == HUB_COLLECT_EXISTS
+                              ? "主仓已有同名条目" : "收录失败，请检查技能目录和主仓权限");
+            return;
+        }
         char message[128];
         snprintf(message, sizeof(message), "主仓操作未全部完成，已更新 %d 项", job->count);
         app_set_toast(s, message);
@@ -129,6 +136,9 @@ static void finish_hub_job(app_state_t *s, const app_hub_job_t *job) {
         return;
     case HUB_ADOPT_ALL:
         snprintf(toast, sizeof(toast), "已收录 %d 个技能", job->count);
+        break;
+    case HUB_COLLECT:
+        snprintf(toast, sizeof(toast), "已收录 [%s] 到主仓", job->skill);
         break;
     case HUB_BROADCAST:
     case HUB_DISTRIBUTE:
@@ -181,6 +191,9 @@ void app_hub_tasks_shutdown(app_state_t *s) {
 
 void start_hub_scan_thread(app_state_t *s) { start_hub_job(s, HUB_SCAN, NULL, NULL, NULL, -1); }
 void start_adopt_all_thread(app_state_t *s) { start_hub_job(s, HUB_ADOPT_ALL, NULL, NULL, NULL, -1); }
+void start_collect_to_master_thread(app_state_t *s, const char *path, const char *skill) {
+    start_hub_job(s, HUB_COLLECT, path, skill, NULL, -1);
+}
 void start_distribute_all_thread(app_state_t *s) { start_hub_job(s, HUB_DISTRIBUTE_ALL, NULL, NULL, NULL, -1); }
 
 void start_copy_install_thread(app_state_t *s, const char *path,

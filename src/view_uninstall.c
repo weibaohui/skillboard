@@ -1,7 +1,7 @@
 #include "hub_bulk.h"
 #include "hub_files.h"
-#include "skill_file_tree.h"
 #include "view_uninstall.h"
+#include "view_file_browser.h"
 #include "view_common.h"
 #include "app_hub_tasks.h"
 #include "view_tool_skills.h"
@@ -189,17 +189,7 @@ void render_uninstall_tool_modal(cui_ctx *ui, app_state_t *s) {
                         } else {
                             s->active_skill_name[0] = '\0';
                             s->active_skill_path[0] = '\0';
-                            if (s->skill_file_tree) {
-                                free_skill_file_tree(s->skill_file_tree);
-                                free(s->skill_file_tree);
-                                s->skill_file_tree = NULL;
-                            }
-                            if (s->selected_file_content) {
-                                free(s->selected_file_content);
-                                s->selected_file_content = NULL;
-                            }
-                            s->selected_file_path[0] = '\0';
-                            s->selected_file_name[0] = '\0';
+                            app_show_skill_directory(s, &s->skill_file_tree, NULL);
                         }
 
                         /* Sync database tool count and hub matrix */
