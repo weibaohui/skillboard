@@ -118,6 +118,18 @@ typedef enum {
     FILE_MENU_DELETE,
 } file_menu_action_t;
 
+/* 用一个版本整个替换另一个版本之前的确认，见 view_hub_overwrite.h */
+typedef struct {
+    bool show;
+    bool to_master;          /* true：工具副本替换主仓；false：主仓替换工具副本 */
+    char skill[128];
+    char tool[64];
+    char tool_skills_path[512];
+    int tool_idx;
+    /* 只在保留那一侧有的文件数、只在被替换那一侧有的文件数、两边内容不同的文件数；-1 表示不清楚 */
+    int source_only, target_only, modified;
+} hub_overwrite_t;
+
 typedef struct app_state_t {
     sqlite3 *db;
     char db_path[512];
@@ -254,6 +266,8 @@ typedef struct app_state_t {
     bool show_clear_tool_modal;
     char clear_tool_name[128];
     char clear_tool_path[512];
+
+    hub_overwrite_t hub_overwrite;
 
     /* 文件树右键菜单带出的弹窗：重命名、新建、删除确认 */
     bool show_file_menu_dialog;

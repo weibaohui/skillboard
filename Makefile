@@ -11,7 +11,7 @@ SRCS = src/main.c src/view_dashboard.c src/view_common.c src/view_tools.c src/vi
        src/sync_driver_webdav.c src/sync_driver_git.c \
        src/app_task.c src/app_settings.c src/app_sync.c src/sync_baseline.c src/app_hub_tasks.c src/app_diff.c src/skill_diff.c \
        src/app_launcher.c src/skill_file_ops.c \
-       src/view_about.c src/view_progress.c src/view_distribute.c src/view_uninstall.c src/view_file_browser.c src/view_file_menu.c src/view_file_editor.c src/view_image_preview.c src/view_sync_settings.c \
+       src/view_about.c src/view_progress.c src/view_distribute.c src/view_uninstall.c src/view_hub_overwrite.c src/view_file_browser.c src/view_file_menu.c src/view_file_editor.c src/view_image_preview.c src/view_sync_settings.c \
        src/storage_manager.c src/app_storage.c src/skill_metadata.c src/skill_tokens.c src/skill_file_tree.c src/file_preview.c src/sync_webdav_listing.c src/sync_git_repository.c src/sync_git_process.c src/sync_git_merge.c \
        src/db.c src/scanner.c src/skill_scanner.c src/file_tree.c src/hub_files.c src/hub_paths.c src/hub_bulk.c src/skill_fingerprint.c src/hub_manager.c
 OBJS = $(SRCS:.c=.o) src/app_window_macos.o src/image_preview_macos.o

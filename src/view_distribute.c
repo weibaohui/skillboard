@@ -1,6 +1,7 @@
 #include "view_distribute.h"
 #include "view_common.h"
 #include "app_hub_tasks.h"
+#include "view_hub_overwrite.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -127,7 +128,7 @@ void render_distribute_skill_modal(cui_ctx *ui, app_state_t *s) {
                                     cui_badge(ui, "版本落后", .tone = CUI_TONE_INFO, .size = CUI_SIZE_SM);
                                 }
 
-                                /* 操作随副本状态切换。 */
+                                /* 操作随副本状态切换。替换已有的副本之前先弹确认框。 */
                                 cui_row(ui, .gap = 6, .align = CUI_ALIGN_CENTER) {
                                     if (!exists) {
                                         if (cui_button(ui, "安装", .variant = CUI_BUTTON_GHOST,
@@ -135,14 +136,14 @@ void render_distribute_skill_modal(cui_ctx *ui, app_state_t *s) {
                                             start_copy_install_thread(s, t_path, s->distribute_skill_name, t_name, t);
                                         }
                                     } else if (status == HUB_STATUS_LOCAL_MODIFIED || status == HUB_STATUS_OUTDATED) {
-                                        if (cui_button(ui, "覆盖", .variant = CUI_BUTTON_GHOST,
+                                        if (cui_button(ui, "用主仓覆盖", .variant = CUI_BUTTON_GHOST,
                                                        .icon = ICON_OVERWRITE, .size = CUI_SIZE_SM)) {
-                                            start_sync_master_to_tool_thread(s, t_path, s->distribute_skill_name, t_name, t);
+                                            request_hub_overwrite(s, s->distribute_skill_name, t_name, t_path, t, false, NULL);
                                         }
                                     } else {
                                         if (cui_button(ui, "重装", .variant = CUI_BUTTON_GHOST,
                                                        .icon = CUI_ICON_REFRESH_CW, .size = CUI_SIZE_SM)) {
-                                            start_sync_master_to_tool_thread(s, t_path, s->distribute_skill_name, t_name, t);
+                                            request_hub_overwrite(s, s->distribute_skill_name, t_name, t_path, t, false, NULL);
                                         }
                                     }
                                 }

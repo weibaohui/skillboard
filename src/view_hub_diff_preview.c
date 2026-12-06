@@ -3,6 +3,7 @@
 #include "file_preview.h"
 #include "file_tree.h"
 #include "view_common.h"
+#include "view_hub_overwrite.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -39,17 +40,42 @@ static void render_preview_toolbar(cui_ctx *ui, app_state_t *s,
     }
 
     if (cur_tc && cur_tc->exists) {
+        /* 两个按钮替换的都是整个技能目录：文字写明用哪一边替换哪一边，点下去先弹确认框。 */
+        char to_master[160], to_tool[160], tip[320];
+        if (entry->in_hub) {
+            snprintf(to_master, sizeof(to_master), "用 %s 的副本替换主仓", cur_tc->tool_name);
+            snprintf(tip, sizeof(tip), "整个技能目录都会被替换。主仓里的这个技能会换成【%s】的副本，主仓现在的版本先存入快照。其他工具的副本不变。",
+                     cur_tc->tool_name);
+        } else {
+            snprintf(to_master, sizeof(to_master), "把 %s 的副本收录到主仓", cur_tc->tool_name);
+            snprintf(tip, sizeof(tip), "主仓里还没有这个技能，会在主仓建一份和【%s】的副本相同的技能。",
+                     cur_tc->tool_name);
+        }
+
         cui_row(ui, .width = CUI_FILL, .gap = 8, .align = CUI_ALIGN_CENTER, .wrap = true) {
             cui_badge(ui, cur_tc->tool_name, .tone = CUI_TONE_NEUTRAL, .size = CUI_SIZE_SM);
-            if (cui_button(ui, "副本设为基准", .variant = CUI_BUTTON_GHOST,
-                           .size = CUI_SIZE_SM, .icon = ICON_COLLECT)) {
-                start_promote_to_master_thread(s, cur_tc->tool_skills_path, entry->skill_name, cur_tc->tool_name, s->selected_hub_tool_idx);
+            if (cui_button(ui, to_master, .variant = CUI_BUTTON_GHOST,
+                           .size = CUI_SIZE_SM, .icon = entry->in_hub ? CUI_ICON_ARROW_UP : ICON_COLLECT)) {
+                if (entry->in_hub) {
+                    request_hub_overwrite(s, entry->skill_name, cur_tc->tool_name, cur_tc->tool_skills_path,
+                                          s->selected_hub_tool_idx, true, &s->diff_manifest);
+                } else {
+                    /* 主仓里没有这个技能，只是在主仓建一份，没有东西被替换。 */
+                    start_promote_to_master_thread(s, cur_tc->tool_skills_path, entry->skill_name, cur_tc->tool_name, s->selected_hub_tool_idx);
+                }
             }
+            cui_tooltip(ui, tip);
 
-            if (entry->in_hub &&
-                cui_button(ui, "用主仓覆盖副本", .variant = CUI_BUTTON_GHOST,
-                           .size = CUI_SIZE_SM, .icon = ICON_OVERWRITE)) {
-                start_sync_master_to_tool_thread(s, cur_tc->tool_skills_path, entry->skill_name, cur_tc->tool_name, s->selected_hub_tool_idx);
+            if (entry->in_hub) {
+                snprintf(to_tool, sizeof(to_tool), "用主仓替换 %s 的副本", cur_tc->tool_name);
+                snprintf(tip, sizeof(tip), "整个技能目录都会被替换。【%s】的副本会换成主仓的版本，副本现在的内容先存入快照。主仓和其他工具的副本不变。",
+                         cur_tc->tool_name);
+                if (cui_button(ui, to_tool, .variant = CUI_BUTTON_GHOST,
+                               .size = CUI_SIZE_SM, .icon = ICON_OVERWRITE)) {
+                    request_hub_overwrite(s, entry->skill_name, cur_tc->tool_name, cur_tc->tool_skills_path,
+                                          s->selected_hub_tool_idx, false, &s->diff_manifest);
+                }
+                cui_tooltip(ui, tip);
             }
         }
     }

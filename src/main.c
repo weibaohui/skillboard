@@ -5,6 +5,7 @@
 #include "view_file_editor.h"
 #include "view_file_menu.h"
 #include "view_distribute.h"
+#include "view_hub_overwrite.h"
 #include "view_progress.h"
 #include "app_settings.h"
 #include "app_hub_tasks.h"
@@ -102,6 +103,9 @@ static void frame(cui_ctx *ui, app_state_t *s, app_titlebar_t *titlebar) {
 
     /* Global Skill Distribution Modal (分发技能到本地各工具) */
     render_distribute_skill_modal(ui, s);
+
+    /* 用一个版本替换另一个版本之前的确认 */
+    render_hub_overwrite_modal(ui, s);
 
     /* Global Uninstall Confirmation Modals */
     render_uninstall_all_modal(ui, s);

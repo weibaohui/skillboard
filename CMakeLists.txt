@@ -57,6 +57,7 @@ set(AI_SPACE_SRCS
     src/view_progress.c
     src/view_distribute.c
     src/view_uninstall.c
+    src/view_hub_overwrite.c
     src/view_file_browser.c
     src/view_file_menu.c
     src/view_file_editor.c
