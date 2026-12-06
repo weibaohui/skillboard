@@ -13,6 +13,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <cui/cui.h>
 #include <cui/cui_app.h>
 #include "portability.h"
@@ -116,16 +117,35 @@ static void frame(cui_ctx *ui, app_state_t *s, app_titlebar_t *titlebar) {
     render_file_menu_dialog(ui, s);
 }
 
+/* 默认的数据库位置。跟着可执行文件走，不跟着工作目录走，也不顺手创建 data/：
+ * 以前工作目录可写就在那里新建 data/，从别的目录启动时会读到一个空库，看起来像配置都丢了。
+ *   1. 可执行文件旁已有 data/ 目录（make 构建的开发布局）：数据库放在那里；
+ *   2. 工作目录下已有 data/skillboard.db（cmake 产物在 build/ 里，从源码根目录启动）：沿用它，不新建；
+ *   3. 其余情况（解压或安装后的程序）：~/.skillboard/skillboard.db。 */
+static void default_db_path(char *out, size_t cap) {
+    char exe_dir[1024];
+    if (ai_exe_dir(exe_dir, sizeof(exe_dir)) == 0) {
+        char data_dir[1088];
+        snprintf(data_dir, sizeof(data_dir), "%s/data", exe_dir);
+        struct stat st;
+        if (stat(data_dir, &st) == 0 && S_ISDIR(st.st_mode) && AI_ACCESS(data_dir, W_OK) == 0) {
+            snprintf(out, cap, "%s/skillboard.db", data_dir);
+            return;
+        }
+    }
+
+    if (AI_ACCESS("data/skillboard.db", F_OK) == 0) {
+        snprintf(out, cap, "data/skillboard.db");
+        return;
+    }
+
+    snprintf(out, cap, "%s/.skillboard/skillboard.db", ai_home_dir());
+}
+
 int main(int argc, char **argv) {
     static app_state_t s = {0};
 
-    /* data/ beside the working directory when writable (dev layout); otherwise
-     * fall back to ~/.skillboard (e.g. Finder-launched .app has CWD "/") */
-    if (AI_ACCESS("data", W_OK) == 0 || AI_MKDIR("data") == 0) {
-        strncpy(s.db_path, "data/skillboard.db", sizeof(s.db_path) - 1);
-    } else {
-        snprintf(s.db_path, sizeof(s.db_path), "%s/.skillboard/skillboard.db", ai_home_dir());
-    }
+    default_db_path(s.db_path, sizeof(s.db_path));
 
     const char *custom_hub = getenv("SKILLBOARD_HUB_DIR");
     const char *custom_backup = getenv("SKILLBOARD_BACKUP_DIR");
