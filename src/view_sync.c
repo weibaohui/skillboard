@@ -80,6 +80,20 @@ static void open_merge_workspace(cui_ctx *ui, const char *path) {
     }
 }
 
+/* 只有 HTTP(S) 地址有网页可开；SSH 仓库地址和共享目录没有。 */
+static const char *browser_address(const char *url) {
+    if (strncmp(url, "https://", 8) == 0 || strncmp(url, "http://", 7) == 0) return url;
+    return NULL;
+}
+
+/* 用系统默认浏览器打开远端地址。 */
+static void open_address(cui_ctx *ui, const char *url) {
+    if (!cui_app_open_url(url)) {
+        cui_set_clipboard_text(ui, url);
+        cui_toast(ui, "无法打开浏览器，已复制地址", .tone = CUI_TONE_WARNING);
+    }
+}
+
 static void render_conflict_dialog(cui_ctx *ui, app_state_t *s, bool busy) {
     if (!s->show_sync_conflict_modal) return;
     const sync_git_draft_t *draft = &s->sync_conflict_draft;
@@ -144,12 +158,15 @@ static void render_conflict_dialog(cui_ctx *ui, app_state_t *s, bool busy) {
 void render_sync_manager_page(cui_ctx *ui, app_state_t *s) {
     if (!s->sync_drafts_loaded) app_sync_refresh_git_drafts(s);
     char endpoint[1060];
+    const char *address = NULL;
     switch (s->sync_cfg.type) {
     case SYNC_BACKEND_GIT:
         snprintf(endpoint, sizeof(endpoint), "Git · %s · %s", s->sync_cfg.git_branch, s->sync_cfg.git_repo_url);
+        address = browser_address(s->sync_cfg.git_repo_url);
         break;
     case SYNC_BACKEND_WEBDAV:
         snprintf(endpoint, sizeof(endpoint), "WebDAV · %s", s->sync_cfg.webdav_url);
+        address = browser_address(s->sync_cfg.webdav_url);
         break;
     case SYNC_BACKEND_NFS:
         if (s->sync_cfg.share_mode == SYNC_SHARE_MOUNTED) {
@@ -174,6 +191,13 @@ void render_sync_manager_page(cui_ctx *ui, app_state_t *s) {
             cui_button(ui, "合并草稿", .variant = CUI_BUTTON_OUTLINE,
                        .icon = CUI_ICON_GIT_BRANCH, .disabled = busy))
             app_sync_open_conflict(s, s->sync_pending_merge_skill);
+        if (address) {
+            char tip[600];
+            snprintf(tip, sizeof(tip), "在浏览器中打开 %s", address);
+            if (cui_button(ui, "打开地址", .variant = CUI_BUTTON_GHOST, .icon = CUI_ICON_EXTERNAL_LINK))
+                open_address(ui, address);
+            cui_tooltip(ui, tip);
+        }
         if (offline) {
             if (cui_button(ui, "配置远端", .variant = CUI_BUTTON_GHOST, .icon = CUI_ICON_SETTINGS)) {
                 s->current_page = PAGE_SETTINGS;
