@@ -1,5 +1,7 @@
 #include "view_skill_tree.h"
 #include "file_preview.h"
+#include "view_file_editor.h"
+#include "view_file_menu.h"
 #include "cui_internal.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -163,20 +165,37 @@ static const char *get_file_node_icon(const char *name) {
     return CUI_ICON_FILE_TEXT;
 }
 
+/* 递归画树时每层都要带的东西。 */
+typedef struct {
+    cui_ctx *ui;
+    app_state_t *s;
+    file_node_t **tree;
+    const file_browser_opts_t *opts;
+} tree_draw_t;
+
+/* 点击文件：差异树交给页面的处理；文件浏览器在右侧文件面板中打开，再做页面的附加处理。 */
+static void select_tree_file(const tree_draw_t *draw, file_node_t *node) {
+    const file_browser_opts_t *opts = draw->opts;
+    if (opts->diff) {
+        if (opts->on_diff_select) opts->on_diff_select(draw->s, node->rel_path);
+        return;
+    }
+    app_select_skill_file(draw->s, node->abs_path, node->name);
+    if (opts->on_select) opts->on_select(draw->s);
+}
+
 /* 把右键菜单挂在 row 这一行上。菜单的 ID 取节点的相对路径，每个节点各有一份菜单状态。 */
-static void node_context_menu(cui_ctx *ui, file_node_t *node, cui_id row,
-                              const skill_tree_view_opts_t *opts, void *user_data) {
-    if (!opts->on_context_menu) return;
+static void node_context_menu(const tree_draw_t *draw, file_node_t *node, cui_id row) {
+    cui_ctx *ui = draw->ui;
     ui->last_id = row;
     cui_context_menu(ui, node->rel_path[0] ? node->rel_path : node->name) {
-        opts->on_context_menu(node, user_data);
+        render_file_context_menu(ui, draw->s, draw->tree, draw->opts, node);
     }
 }
 
-static void render_tree_node(cui_ctx *ui, file_node_t *node, int depth,
-                             const skill_tree_view_opts_t *opts,
-                             skill_tree_on_select_fn on_select,
-                             void *user_data) {
+static void render_tree_node(const tree_draw_t *draw, file_node_t *node, int depth) {
+    cui_ctx *ui = draw->ui;
+    const file_browser_opts_t *opts = draw->opts;
     if (!node) return;
 
     if (node->is_dir) {
@@ -212,7 +231,7 @@ static void render_tree_node(cui_ctx *ui, file_node_t *node, int depth,
         cui_spacer(ui);
 
         /* Trailing Diff Indicator for Folders (crisp text, no capsule/badge) */
-        if (opts->show_diff_badges && node->has_diff_info) {
+        if (opts->diff && node->has_diff_info) {
             if (node->added_lines > 0 || node->removed_lines > 0) {
                 cui_row(ui, .gap = 4, .align = CUI_ALIGN_CENTER) {
                     if (node->added_lines > 0) {
@@ -234,11 +253,11 @@ static void render_tree_node(cui_ctx *ui, file_node_t *node, int depth,
         if (r.clicked) {
             node->is_open = !node->is_open;
         }
-        node_context_menu(ui, node, id, opts, user_data);
+        node_context_menu(draw, node, id);
 
         if (node->is_open) {
             for (int i = 0; i < node->child_count; i++) {
-                render_tree_node(ui, &node->children[i], depth + 1, opts, on_select, user_data);
+                render_tree_node(draw, &node->children[i], depth + 1);
             }
         }
 
@@ -247,12 +266,14 @@ static void render_tree_node(cui_ctx *ui, file_node_t *node, int depth,
         cui_id id = cui_make_id(ui, node->rel_path[0] ? node->rel_path : node->name) ^ 0xF17Eu;
         cui_interact r = cui__interact(ui, id, CUI_IF_FOCUSABLE);
 
+        /* 差异树按相对路径、文件浏览器按绝对路径对应正在显示的文件。 */
+        const char *selected_path = opts->diff ? opts->diff_selected_rel : draw->s->selected_file_path;
         bool is_selected = false;
-        if (opts->selected_path && opts->selected_path[0] != '\0') {
-            if (opts->match_by_rel_path) {
-                is_selected = (strcmp(opts->selected_path, node->rel_path) == 0);
+        if (selected_path && selected_path[0] != '\0') {
+            if (opts->diff) {
+                is_selected = (strcmp(selected_path, node->rel_path) == 0);
             } else {
-                is_selected = (strcmp(opts->selected_path, node->abs_path) == 0);
+                is_selected = (strcmp(selected_path, node->abs_path) == 0);
             }
         }
 
@@ -282,7 +303,7 @@ static void render_tree_node(cui_ctx *ui, file_node_t *node, int depth,
 
         /* File name */
         cui_color name_color = is_selected ? CUI_COLOR_ACCENT : CUI_COLOR_FOREGROUND;
-        if (!is_selected && opts->show_diff_badges && node->has_diff_info) {
+        if (!is_selected && opts->diff && node->has_diff_info) {
             if (node->diff_status == 2 /* ADDED */) {
                 name_color = CUI_COLOR_SUCCESS;
             } else if (node->diff_status == 3 /* DELETED */) {
@@ -296,7 +317,7 @@ static void render_tree_node(cui_ctx *ui, file_node_t *node, int depth,
         cui_spacer(ui);
 
         /* Trailing Diff Indicator for Files (clean text, no capsule/badge) */
-        if (opts->show_diff_badges && node->has_diff_info) {
+        if (opts->diff && node->has_diff_info) {
             if (node->diff_status == 1 /* MODIFIED */) {
                 cui_row(ui, .gap = 4, .align = CUI_ALIGN_CENTER) {
                     if (node->added_lines > 0) {
@@ -336,21 +357,22 @@ static void render_tree_node(cui_ctx *ui, file_node_t *node, int depth,
         cui__close(ui);
 
         if (r.clicked) {
-            if (on_select) {
-                on_select(node, user_data);
-            }
+            select_tree_file(draw, node);
         }
-        node_context_menu(ui, node, id, opts, user_data);
+        node_context_menu(draw, node, id);
     }
 }
 
-void render_skill_file_tree_component(cui_ctx *ui,
-                                      file_node_t *root,
-                                      const skill_tree_view_opts_t *opts,
-                                      skill_tree_on_select_fn on_select,
-                                      void *user_data) {
-    if (!opts) return;
-    cui_size width = opts->width.kind == CUI_SIZE_FIT ? CUI_PX(280) : opts->width;
+/* 文件树控件的默认宽度。 */
+#define SKILL_TREE_DEFAULT_WIDTH 220
+
+void render_skill_file_tree_component(cui_ctx *ui, app_state_t *s, file_node_t **tree,
+                                      const file_browser_opts_t *opts) {
+    if (!opts || !tree) return;
+    file_node_t *root = *tree;
+    tree_draw_t draw = { ui, s, tree, opts };
+
+    cui_size width = opts->tree_width.kind == CUI_SIZE_FIT ? CUI_PX(SKILL_TREE_DEFAULT_WIDTH) : opts->tree_width;
     cui_card(ui, .width = width, .height = CUI_FILL, .pad = 8, .gap = 6) {
         /* 1. Header */
         cui_row(ui, .width = CUI_FILL, .gap = 6, .align = CUI_ALIGN_CENTER) {
@@ -358,60 +380,58 @@ void render_skill_file_tree_component(cui_ctx *ui,
             cui_label(ui, opts->title ? opts->title : "文件树");
         }
 
-        /* 2. Optional Summary */
-        if (opts->show_summary_badges) {
+        /* 2. 差异汇总，只有差异树有 */
+        if (opts->diff) {
+            const hub_skill_diff_manifest_t *diff = opts->diff;
             cui_row(ui, .gap = 8, .align = CUI_ALIGN_CENTER) {
-                if (opts->summary_modified > 0) {
+                if (diff->modified_count > 0) {
                     char m_buf[32];
-                    snprintf(m_buf, sizeof(m_buf), "%d 改动", opts->summary_modified);
+                    snprintf(m_buf, sizeof(m_buf), "%d 改动", diff->modified_count);
                     cui_text(ui, m_buf, .color = CUI_COLOR_WARNING, .size = 11, .font = CUI_FONT_MEDIUM);
                 }
-                if (opts->summary_added > 0) {
+                if (diff->added_count > 0) {
                     char a_buf[32];
-                    snprintf(a_buf, sizeof(a_buf), "%d 新增", opts->summary_added);
+                    snprintf(a_buf, sizeof(a_buf), "%d 新增", diff->added_count);
                     cui_text(ui, a_buf, .color = CUI_COLOR_SUCCESS, .size = 11, .font = CUI_FONT_MEDIUM);
                 }
-                if (opts->summary_deleted > 0) {
+                if (diff->deleted_count > 0) {
                     char d_buf[32];
-                    snprintf(d_buf, sizeof(d_buf), "%d 缺失", opts->summary_deleted);
+                    snprintf(d_buf, sizeof(d_buf), "%d 缺失", diff->deleted_count);
                     cui_text(ui, d_buf, .color = CUI_COLOR_DANGER, .size = 11, .font = CUI_FONT_MEDIUM);
                 }
-                if (opts->summary_total_added_lines > 0 || opts->summary_total_removed_lines > 0) {
+                if (diff->total_added_lines > 0 || diff->total_removed_lines > 0) {
                     char l_buf[48];
                     snprintf(l_buf, sizeof(l_buf), "+%d / -%d 行",
-                             opts->summary_total_added_lines, opts->summary_total_removed_lines);
+                             diff->total_added_lines, diff->total_removed_lines);
                     cui_text(ui, l_buf, .color = CUI_COLOR_ACCENT, .size = 11, .font = CUI_FONT_MEDIUM);
                 }
-                if (opts->summary_modified == 0 &&
-                    opts->summary_added == 0 &&
-                    opts->summary_deleted == 0 &&
-                    opts->summary_total_files > 0) {
+                if (diff->modified_count == 0 &&
+                    diff->added_count == 0 &&
+                    diff->deleted_count == 0 &&
+                    diff->count > 0) {
                     cui_text(ui, "全文件一致", .color = CUI_COLOR_SUCCESS, .size = 11, .font = CUI_FONT_MEDIUM);
                 }
             }
             cui_separator(ui);
         }
 
-        /* 3. Scrollable Tree Body */
+        /* 3. 可滚动的树 */
         cui_id body = cui_make_id(ui, "skill_tree_body");
         cui_scroll(ui, .id = "skill_tree_scroll_area", .width = CUI_FILL, .height = CUI_FILL) {
-            int area = -1;
-            if (opts->on_context_menu) {
-                /* The tree body is one interactive area, so a right click on the blank space
-                 * below the entries opens the menu of the skill root directory. */
-                area = cui__node_new(ui, body);
-                cui_node *an = &ui->nodes[area];
-                an->dir = CUI_COLUMN;
-                an->w = CUI_FILL;
-                an->h = CUI_FILL;
-                an->bg = cui__rgba(0, 0, 0, 0);
-                cui__mark_interactive(ui, area, 0);
-                cui__open(ui, area);
-            }
+            /* 树的空白处是一整块交互区域：右键点在条目下面时，打开技能根目录的菜单。 */
+            int area = cui__node_new(ui, body);
+            cui_node *an = &ui->nodes[area];
+            an->dir = CUI_COLUMN;
+            an->w = CUI_FILL;
+            an->h = CUI_FILL;
+            an->bg = cui__rgba(0, 0, 0, 0);
+            cui__mark_interactive(ui, area, 0);
+            cui__open(ui, area);
+
             if (root && root->child_count > 0) {
                 cui_column(ui, .width = CUI_FILL, .gap = 1) {
                     for (int i = 0; i < root->child_count; i++) {
-                        render_tree_node(ui, &root->children[i], 0, opts, on_select, user_data);
+                        render_tree_node(&draw, &root->children[i], 0);
                     }
                 }
             } else {
@@ -421,14 +441,12 @@ void render_skill_file_tree_component(cui_ctx *ui,
                     cui_muted(ui, "当前技能目录下无文件");
                 }
             }
-            if (area >= 0) cui__close(ui);
+            cui__close(ui);
         }
 
-        if (opts->on_context_menu) {
-            ui->last_id = body;
-            cui_context_menu(ui, "skill_tree_root_menu") {
-                opts->on_context_menu(NULL, user_data);
-            }
+        ui->last_id = body;
+        cui_context_menu(ui, "skill_tree_root_menu") {
+            render_file_context_menu(ui, s, tree, opts, NULL);
         }
     }
 }

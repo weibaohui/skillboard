@@ -3,18 +3,24 @@
 #include "app_diff.h"
 #include "view_hub_diff.h"
 #include "view_common.h"
+#include "view_file_browser.h"
 #include "view_skill_tree.h"
 #include <stdio.h>
 #include <string.h>
 
-static void on_hub_diff_file_select(file_node_t *node, void *user_data) {
-    app_state_t *s = (app_state_t *)user_data;
-    if (s && node && !node->is_dir) {
-        strncpy(s->diff_file_rel, node->rel_path, sizeof(s->diff_file_rel) - 1);
-        s->diff_file_rel[sizeof(s->diff_file_rel) - 1] = '\0';
-        load_hub_diff(s, s->selected_hub_skill, s->selected_hub_tool_idx, s->diff_file_rel);
-        s->diff_detail_tab = 0;
-    }
+/* 点击文件：右侧切到它的差异。 */
+static void on_hub_diff_file_select(app_state_t *s, const char *rel_path) {
+    snprintf(s->diff_file_rel, sizeof(s->diff_file_rel), "%s", rel_path);
+    load_hub_diff(s, s->selected_hub_skill, s->selected_hub_tool_idx, s->diff_file_rel);
+    s->diff_detail_tab = 0;
+}
+
+/* 右键菜单改动了技能目录：重新生成差异清单、文件树和对比。
+ * 改名的正是正在对比的文件（或它所在的文件夹）时，对比跟着它走。 */
+static void reload_hub_diff(app_state_t *s, const char *renamed_from, const char *renamed_to) {
+    if (renamed_from) app_retarget_path(s->diff_file_rel, sizeof(s->diff_file_rel), renamed_from, renamed_to);
+    build_skill_diff_manifest(s, s->selected_hub_skill, s->selected_hub_tool_idx);
+    load_hub_diff(s, s->selected_hub_skill, s->selected_hub_tool_idx, s->diff_file_rel);
 }
 
 static void render_diff_heading(cui_ctx *ui, app_state_t *s, const hub_skill_entry_t *entry) {
@@ -90,7 +96,7 @@ static void render_baseline_summary(cui_ctx *ui, app_state_t *s, const hub_skill
             snprintf(h_txt, sizeof(h_txt), "指纹: %.12s...", entry->hub_hash);
             cui_text(ui, h_txt, .size = 10, .color = CUI_COLOR_TEXT_SECONDARY);
         } else {
-            cui_text(ui, "未收录，点击工具采纳为基准",
+            cui_text(ui, "未收录，选中工具副本后可收录到主仓",
                      .size = 10, .color = CUI_COLOR_TEXT_MUTED);
         }
     }
@@ -210,22 +216,19 @@ static void render_diff_copies(cui_ctx *ui, app_state_t *s, const hub_skill_entr
     }
 }
 
-static void render_diff_tree(cui_ctx *ui, app_state_t *s, bool compact) {
-    skill_tree_view_opts_t tree_opts = {
+static void render_diff_tree(cui_ctx *ui, app_state_t *s, const hub_skill_entry_t *entry, bool compact) {
+    /* 文件树指向选中的工具副本，技能没有安装到任何工具时指向主仓；删除的快照记在对应的名下。 */
+    const char *snapshot_tool = s->hub_diff_file_tree ? app_snapshot_tool_for(entry, s->hub_diff_file_tree->abs_path)
+                                                     : "master";
+    render_skill_file_tree_component(ui, s, &s->hub_diff_file_tree, &(file_browser_opts_t){
         .title = "技能文件结构树",
-        .selected_path = s->diff_file_rel,
-        .match_by_rel_path = true,
-        .show_diff_badges = true,
-        .show_summary_badges = true,
-        .summary_total_files = s->diff_manifest.count,
-        .summary_modified = s->diff_manifest.modified_count,
-        .summary_added = s->diff_manifest.added_count,
-        .summary_deleted = s->diff_manifest.deleted_count,
-        .summary_total_added_lines = s->diff_manifest.total_added_lines,
-        .summary_total_removed_lines = s->diff_manifest.total_removed_lines,
-        .width = compact ? CUI_FILL : CUI_PX(220),
-    };
-    render_skill_file_tree_component(ui, s->hub_diff_file_tree, &tree_opts, on_hub_diff_file_select, s);
+        .tree_width = compact ? CUI_FILL : CUI_PX(220),
+        .snapshot_tool = snapshot_tool,
+        .diff = &s->diff_manifest,
+        .diff_selected_rel = s->diff_file_rel,
+        .on_diff_select = on_hub_diff_file_select,
+        .on_diff_reload = reload_hub_diff,
+    });
 }
 
 void render_hub_diff_subview(cui_ctx *ui, app_state_t *s) {
@@ -265,7 +268,7 @@ void render_hub_diff_subview(cui_ctx *ui, app_state_t *s) {
     cui_row(ui, .width = CUI_FILL, .height = CUI_FILL, .gap = 12) {
 
         if (!compact || tab == 1) render_diff_copies(ui, s, entry, compact);
-        if (!compact || tab == 2) render_diff_tree(ui, s, compact);
+        if (!compact || tab == 2) render_diff_tree(ui, s, entry, compact);
         if (!compact || tab == 0) render_hub_diff_preview(ui, s, entry);
     }
 }

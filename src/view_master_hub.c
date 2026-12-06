@@ -76,14 +76,7 @@ void render_master_hub_explorer_view(cui_ctx *ui, app_state_t *s) {
     }
 
     /* 浏览的是某个工具里的副本时，删除的快照记在该工具名下；主仓里的记为 master。 */
-    const char *snapshot_tool = "master";
-    if (!is_in_hub) {
-        for (int t = 0; entry && t < entry->tool_count; t++) {
-            if (strcmp(entry->tool_copies[t].skill_path, s->active_skill_path) == 0) {
-                snapshot_tool = entry->tool_copies[t].tool_name;
-            }
-        }
-    }
+    const char *snapshot_tool = is_in_hub ? "master" : app_snapshot_tool_for(entry, s->active_skill_path);
 
     /* 目录树和文件预览并排展示。 */
     render_file_browser(ui, s, &s->master_skill_file_tree, &(file_browser_opts_t){

@@ -78,6 +78,8 @@ static void request_file_menu(app_state_t *s, file_node_t **tree, const file_bro
     s->file_menu_action = action;
     s->file_menu_tree = tree;
     s->file_menu_on_select = opts->on_select;
+    s->file_menu_diff_select = opts->on_diff_select;
+    s->file_menu_diff_reload = opts->on_diff_reload;
     snprintf(s->file_menu_tool, sizeof(s->file_menu_tool), "%s", opts->snapshot_tool ? opts->snapshot_tool : "");
     s->file_menu_error[0] = '\0';
     s->file_menu_path[0] = '\0';
@@ -116,6 +118,10 @@ void render_file_context_menu(cui_ctx *ui, app_state_t *s, file_node_t **tree,
         if (slash) *slash = '\0';
     }
 
+    /* 差异树里有只在一端存在的条目：磁盘上没有这个条目时，文件管理器里定位到它所在的文件夹。 */
+    struct stat st;
+    bool on_disk = stat(abs, &st) == 0;
+
     if (cui_menu_item(ui, "复制相对路径", .icon = CUI_ICON_COPY)) {
         copy_path(ui, skill_relative(rel), "已复制相对路径");
     }
@@ -125,7 +131,7 @@ void render_file_context_menu(cui_ctx *ui, app_state_t *s, file_node_t **tree,
     cui_menu_separator(ui);
 
     if (cui_menu_item(ui, is_dir ? "在文件管理器中打开" : "在文件管理器中显示", .icon = CUI_ICON_FOLDER_OPEN)) {
-        if (!app_reveal_path(abs)) {
+        if (!app_reveal_path(on_disk ? abs : directory)) {
             cui_toast(ui, "无法打开文件管理器", .tone = CUI_TONE_WARNING);
         }
     }
@@ -135,8 +141,8 @@ void render_file_context_menu(cui_ctx *ui, app_state_t *s, file_node_t **tree,
         }
     }
 
-    /* 增删改会改动磁盘上的技能目录，后台任务运行期间不做。 */
-    bool busy = menu_busy(s);
+    /* 新建、改名、删除会改动磁盘上的技能目录：后台任务运行期间不做，条目不在磁盘上时也无从做起。 */
+    bool busy = menu_busy(s) || !on_disk;
     if (is_dir) {
         cui_menu_separator(ui);
         if (cui_menu_item(ui, "新建文件", .icon = CUI_ICON_FILE, .disabled = busy)) {
@@ -163,6 +169,25 @@ static void describe_location(cui_ctx *ui, const char *parent_rel) {
     else cui_text(ui, "位置: 技能根目录");
 }
 
+/* 右键菜单改动了技能目录之后刷新文件树：差异树由页面重新生成清单，文件浏览器重读目录。 */
+static void reload_file_tree(app_state_t *s, const char *renamed_from, const char *renamed_to) {
+    if (s->file_menu_diff_reload) {
+        s->file_menu_diff_reload(s, renamed_from, renamed_to);
+    } else {
+        app_reload_skill_directory(s, s->file_menu_tree, renamed_to);
+    }
+}
+
+/* 新建文件之后选中它：差异树切到它的差异；文件浏览器在右侧打开后，再做页面的附加处理。 */
+static void select_created_file(app_state_t *s, const char *rel_path, const char *abs_path, const char *name) {
+    if (s->file_menu_diff_select) {
+        s->file_menu_diff_select(s, rel_path);
+        return;
+    }
+    app_select_skill_file(s, abs_path, name);
+    if (s->file_menu_on_select) s->file_menu_on_select(s);
+}
+
 static void confirm_name(cui_ctx *ui, app_state_t *s, file_menu_action_t action) {
     const char *name = trimmed_name(s->file_menu_name);
     file_node_t **tree = s->file_menu_tree;
@@ -174,6 +199,8 @@ static void confirm_name(cui_ctx *ui, app_state_t *s, file_menu_action_t action)
 
     file_op_result_t result;
     char new_rel[512], created[SYNC_PATH_CAP];
+    /* 改名的条目记下它改名前后相对技能目录的路径，让正在显示它的地方跟着改；新建的条目只有新路径。 */
+    const char *renamed_from = action == FILE_MENU_RENAME ? s->file_menu_path : NULL;
     if (action == FILE_MENU_RENAME) {
         result = skill_file_rename(skill_dir, s->file_menu_path, name);
         if (result == FILE_OP_OK) {
@@ -197,13 +224,12 @@ static void confirm_name(cui_ctx *ui, app_state_t *s, file_menu_action_t action)
     }
 
     s->show_file_menu_dialog = false;
-    app_reload_skill_directory(s, tree, new_rel);
+    reload_file_tree(s, renamed_from, new_rel);
     skill_directory_changed(s);
 
     if (action == FILE_MENU_NEW_FILE) {
-        /* 新文件直接在右侧打开；当前文件有未保存的修改时，由切换文件的确认框来处理。 */
-        app_select_skill_file(s, created, name);
-        if (s->file_menu_on_select) s->file_menu_on_select(s);
+        /* 新文件直接选中；文件浏览器里当前文件有未保存的修改时，由切换文件的确认框来处理。 */
+        select_created_file(s, new_rel, created, name);
         cui_toast(ui, "已新建文件", .tone = CUI_TONE_SUCCESS);
     } else if (action == FILE_MENU_NEW_FOLDER) {
         cui_toast(ui, "已新建文件夹", .tone = CUI_TONE_SUCCESS);
@@ -332,7 +358,7 @@ static void render_delete_dialog(cui_ctx *ui, app_state_t *s) {
                     if (result != FILE_OP_OK) {
                         cui_toast(ui, delete_failure_message(result), .tone = CUI_TONE_WARNING);
                     } else {
-                        app_reload_skill_directory(s, tree, NULL);
+                        reload_file_tree(s, NULL, NULL);
                         skill_directory_changed(s);
                         cui_toast(ui, "已删除，内容已移入快照", .tone = CUI_TONE_SUCCESS);
                     }

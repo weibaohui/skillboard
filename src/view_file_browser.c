@@ -1,6 +1,5 @@
 #include "view_file_browser.h"
 #include "view_file_editor.h"
-#include "view_file_menu.h"
 #include "view_skill_tree.h"
 #include "file_tree.h"
 #include "skill_metadata.h"
@@ -12,27 +11,6 @@
 
 /* 文件树最多向下读取的目录层数。 */
 #define FILE_TREE_MAX_DEPTH 10
-#define FILE_TREE_DEFAULT_WIDTH 220
-
-/* 文件树组件只带回一个 user_data，这里把界面、页面状态、文件树和配置一并带上。 */
-typedef struct {
-    cui_ctx *ui;
-    app_state_t *s;
-    file_node_t **tree;
-    const file_browser_opts_t *opts;
-} file_browser_context_t;
-
-static void on_browser_file_select(file_node_t *node, void *user_data) {
-    file_browser_context_t *context = user_data;
-    if (!context->s || !node || node->is_dir) return;
-    app_select_skill_file(context->s, node->abs_path, node->name);
-    if (context->opts->on_select) context->opts->on_select(context->s);
-}
-
-static void on_browser_context_menu(file_node_t *node, void *user_data) {
-    file_browser_context_t *context = user_data;
-    render_file_context_menu(context->ui, context->s, context->tree, context->opts, node);
-}
 
 void app_show_skill_directory(app_state_t *s, file_node_t **tree, const char *directory) {
     if (!s || !tree) return;
@@ -128,36 +106,31 @@ void app_reload_skill_directory(app_state_t *s, file_node_t **tree, const char *
     }
 }
 
-void app_retarget_selected_file(app_state_t *s, const char *from_abs, const char *to_abs) {
-    if (!s || !s->selected_file_path[0]) return;
-    size_t len = strlen(from_abs);
-    if (strncmp(s->selected_file_path, from_abs, len) != 0) return;
-    const char *rest = s->selected_file_path + len;
-    if (*rest && *rest != '/') return;
+bool app_retarget_path(char *path, size_t cap, const char *from, const char *to) {
+    size_t len = strlen(from);
+    if (strncmp(path, from, len) != 0) return false;
+    const char *rest = path + len;
+    if (*rest && *rest != '/') return false;
 
     char updated[1024];
-    if (snprintf(updated, sizeof(updated), "%s%s", to_abs, rest) >= (int)sizeof(updated)) return;
-    snprintf(s->selected_file_path, sizeof(s->selected_file_path), "%s", updated);
-    const char *slash = strrchr(updated, '/');
-    snprintf(s->selected_file_name, sizeof(s->selected_file_name), "%s", slash ? slash + 1 : updated);
+    if (snprintf(updated, sizeof(updated), "%s%s", to, rest) >= (int)sizeof(updated)) return false;
+    snprintf(path, cap, "%s", updated);
+    return true;
 }
 
-void render_file_browser_tree(cui_ctx *ui, app_state_t *s, file_node_t **tree,
-                              const file_browser_opts_t *opts) {
-    if (!opts || !tree) return;
+void app_retarget_selected_file(app_state_t *s, const char *from_abs, const char *to_abs) {
+    if (!s || !s->selected_file_path[0]) return;
+    if (!app_retarget_path(s->selected_file_path, sizeof(s->selected_file_path), from_abs, to_abs)) return;
 
-    /* 文件树按绝对路径对应右侧正在显示的文件。 */
-    skill_tree_view_opts_t tree_opts = {
-        .title = opts->title,
-        .selected_path = s->selected_file_path,
-        .match_by_rel_path = false,
-        .show_diff_badges = false,
-        .show_summary_badges = false,
-        .width = opts->tree_width.kind == CUI_SIZE_FIT ? CUI_PX(FILE_TREE_DEFAULT_WIDTH) : opts->tree_width,
-        .on_context_menu = on_browser_context_menu,
-    };
-    file_browser_context_t context = { ui, s, tree, opts };
-    render_skill_file_tree_component(ui, *tree, &tree_opts, on_browser_file_select, &context);
+    const char *slash = strrchr(s->selected_file_path, '/');
+    snprintf(s->selected_file_name, sizeof(s->selected_file_name), "%s", slash ? slash + 1 : s->selected_file_path);
+}
+
+const char *app_snapshot_tool_for(const hub_skill_entry_t *entry, const char *skill_path) {
+    for (int t = 0; entry && t < entry->tool_count; t++) {
+        if (strcmp(entry->tool_copies[t].skill_path, skill_path) == 0) return entry->tool_copies[t].tool_name;
+    }
+    return "master";
 }
 
 void render_file_browser_pane(cui_ctx *ui, app_state_t *s, const file_browser_opts_t *opts) {
@@ -169,7 +142,7 @@ void render_file_browser(cui_ctx *ui, app_state_t *s, file_node_t **tree,
                          const file_browser_opts_t *opts) {
     if (!opts) return;
     cui_row(ui, .width = CUI_FILL, .height = CUI_FILL, .gap = 12) {
-        render_file_browser_tree(ui, s, tree, opts);
+        render_skill_file_tree_component(ui, s, tree, opts);
         render_file_browser_pane(ui, s, opts);
     }
 }

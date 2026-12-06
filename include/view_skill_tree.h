@@ -5,33 +5,7 @@
 #include <stdbool.h>
 #include "skill_scanner.h"
 #include "app_state.h"
-
-/* Callback signature when a file node in the tree is selected */
-typedef void (*skill_tree_on_select_fn)(file_node_t *node, void *user_data);
-
-/*
- * Callback signature for the context menu: called while a context menu is open on a node,
- * so the implementation draws cui_menu_item()s. node is NULL when the menu opens on the
- * blank area of the tree, i.e. on the skill root directory itself.
- */
-typedef void (*skill_tree_on_context_fn)(file_node_t *node, void *user_data);
-
-/* Configuration options for the reusable skill file tree component */
-typedef struct {
-    const char *title;              /* e.g. "目录结构树" or "技能文件结构树" */
-    const char *selected_path;      /* current selected relative path or abs path */
-    bool match_by_rel_path;         /* true: match by node->rel_path; false: match by node->abs_path */
-    bool show_diff_badges;          /* true: render +X -Y / +新增 / -缺失 / 一致 badges */
-    bool show_summary_badges;       /* true: render summary badges under header */
-    int summary_total_files;
-    int summary_modified;
-    int summary_added;
-    int summary_deleted;
-    int summary_total_added_lines;
-    int summary_total_removed_lines;
-    cui_size width;                 /* fixed or fill, defaults to 280 points */
-    skill_tree_on_context_fn on_context_menu;  /* optional: right-click menu; also on the blank area with node == NULL */
-} skill_tree_view_opts_t;
+#include "view_file_browser.h"
 
 /*
  * Builds a hierarchical file_node_t tree from a flat hub_skill_diff_manifest_t.
@@ -43,12 +17,10 @@ file_node_t *build_tree_from_diff_manifest(const hub_skill_diff_manifest_t *mani
                                            const char *tool_base_path);
 
 /*
- * Renders the reusable skill file tree component card (header, summary badges, scrollable tree).
+ * 技能目录树控件：所有页面上的技能文件树都画在这里，点击选中文件和右键菜单是自带的。
+ * 差异清单建的树在 opts->diff 里给出清单；页面不要另外画文件树。
  */
-void render_skill_file_tree_component(cui_ctx *ui,
-                                      file_node_t *root,
-                                      const skill_tree_view_opts_t *opts,
-                                      skill_tree_on_select_fn on_select,
-                                      void *user_data);
+void render_skill_file_tree_component(cui_ctx *ui, app_state_t *s, file_node_t **tree,
+                                      const file_browser_opts_t *opts);
 
 #endif /* VIEW_SKILL_TREE_H */

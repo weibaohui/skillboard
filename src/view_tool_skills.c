@@ -6,6 +6,7 @@
 #include "portability.h"
 #include "view_tool_skills.h"
 #include "view_file_browser.h"
+#include "view_skill_tree.h"
 #include "view_uninstall.h"
 #include "view_common.h"
 #include <stdio.h>
@@ -205,7 +206,7 @@ void render_tool_skills_page(cui_ctx *ui, app_state_t *s) {
             .on_select = show_file_preview_tab,
             .snapshot_tool = s->active_tool_name,
         };
-        if (!compact || tab == 2) render_file_browser_tree(ui, s, &s->skill_file_tree, &browser);
+        if (!compact || tab == 2) render_skill_file_tree_component(ui, s, &s->skill_file_tree, &browser);
         if (!compact || tab == 0) render_file_browser_pane(ui, s, &browser);
     }
 }

@@ -260,6 +260,9 @@ typedef struct app_state_t {
     int file_menu_action;               /* file_menu_action_t */
     file_node_t **file_menu_tree;       /* 弹窗针对的那棵文件树 */
     void (*file_menu_on_select)(struct app_state_t *s);  /* 文件浏览器在选中文件后的附加处理 */
+    /* 差异树（带差异徽标的文件树）交给页面的处理：选中新建的文件、目录被改动后刷新。文件浏览器不设置。 */
+    void (*file_menu_diff_select)(struct app_state_t *s, const char *rel_path);
+    void (*file_menu_diff_reload)(struct app_state_t *s, const char *renamed_from, const char *renamed_to);
     char file_menu_tool[128];           /* 删除时快照名里记的工具名 */
     char file_menu_path[512];           /* 目标条目相对技能目录的路径；从空白处新建时为空 */
     char file_menu_parent[512];         /* 重命名、删除：条目所在的文件夹；新建：右键点中的文件夹。空串表示技能根目录 */
