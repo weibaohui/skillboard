@@ -297,16 +297,18 @@ static void *update_worker(void *arg) {
 
 static void start_check(app_state_t *s, bool manual) {
     if (s->update_job) return;
+    bool started = false;
     app_update_job_t *job = calloc(1, sizeof(*job));
-    if (!job) {
-        if (manual) s->update.status = UPDATE_FAILED;
-        return;
+    if (job) {
+        job->manual = manual;
+        job->status = UPDATE_FAILED;
+        started = app_task_start(&job->task, update_worker, job) == 0;
+        if (!started) free(job);
     }
-    job->manual = manual;
-    job->status = UPDATE_FAILED;
-    if (app_task_start(&job->task, update_worker, job) != 0) {
-        free(job);
+    if (!started) {
+        /* 手动检查立即给出失败提示；自动检查靠 retry_at 退避，避免每帧重复尝试。 */
         if (manual) s->update.status = UPDATE_FAILED;
+        s->update.retry_at = time(NULL) + UPDATE_RETRY;
         return;
     }
     s->update_job = job;
@@ -361,6 +363,9 @@ void app_update_init(app_state_t *s) {
     db_get_setting(s->db, "update_last_checked", value, sizeof(value), "0");
     s->update.last_checked = (time_t)strtoll(value, NULL, 10);
     if (s->update.last_checked > now + UPDATE_INTERVAL) s->update.last_checked = 0;
+    /* 上次检查成功且没有已知的新版本时恢复为“已是最新”，与缓存的检查时间保持一致。 */
+    if (s->update.status == UPDATE_UNKNOWN && s->update.last_checked > 0)
+        s->update.status = UPDATE_LATEST;
 }
 
 void app_update_check_now(app_state_t *s) {
@@ -395,7 +400,11 @@ void app_update_poll(cui_ctx *ui, app_state_t *s) {
     time_t due = u->started + UPDATE_STARTUP_DELAY;
     if (due < u->last_checked + UPDATE_INTERVAL) due = u->last_checked + UPDATE_INTERVAL;
     if (due < u->retry_at) due = u->retry_at;
-    if (now >= due) start_check(s, false);
+    if (now >= due) {
+        start_check(s, false);
+        /* 任务在后台运行，安排定时唤醒以收回结果，不必等用户输入产生新帧。 */
+        if (s->update_job) cui_request_wakeup(ui, UPDATE_POLL_SECONDS);
+    }
     else cui_request_wakeup(ui, (float)(due - now));
 }
 
@@ -487,7 +496,7 @@ static void update_location(char *out, size_t cap) {
 
 void app_update_prompt(const app_state_t *s, char *out, size_t cap) {
     update_platform_t info = update_platform();
-    char location[SYNC_PATH_CAP], line[SYNC_PATH_CAP + 512];
+    char location[SYNC_PATH_CAP], line[SYNC_PATH_CAP * 3 + 512];
     const char *url = s->update.url[0] ? s->update.url : UPDATE_RELEASES_URL;
     update_location(location, sizeof(location));
 #if defined(__APPLE__)
@@ -518,8 +527,15 @@ void app_update_prompt(const app_state_t *s, char *out, size_t cap) {
     append_text(out, cap, &used,
                 "【需要你完成】\n"
                 "1. 打开发布页确认最新版本号，下载本机对应的安装包；\n"
-                "2. 先备份当前的 SkillBoard 程序，再把新版本原地替换进去；\n"
-                "3. 不要改动用户数据：~/.ai-space 目录，以及程序目录下可能存在的 data 目录；\n"
+                "2. 先备份当前的 SkillBoard 程序，再把新版本原地替换进去；\n");
+    /* 数据位置按应用当前的实际配置生成，避免把错误的目录交给 AI 助手。 */
+    snprintf(line, sizeof(line),
+             "3. 不要改动用户数据：数据库文件（%s）、技能主仓目录（%s）、快照备份目录（%s）；\n",
+             s->db_path[0] ? s->db_path : "~/.skillboard/skillboard.db",
+             s->setting_hub_dir[0] ? s->setting_hub_dir : "~/.skillboard/skills",
+             s->setting_backup_dir[0] ? s->setting_backup_dir : "未启用");
+    append_text(out, cap, &used, line);
+    append_text(out, cap, &used,
                 "4. 启动新版本，确认「关于系统」页显示的版本号已经更新。\n\n");
     snprintf(line, sizeof(line), "【注意】\n- %s\n", info.caution);
     append_text(out, cap, &used, line);

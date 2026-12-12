@@ -69,6 +69,8 @@ int curl_config_run(const char *path, curl_cancel_fn cancel, void *user) {
     pid_t waited = 0;
     while (waited == 0 || (waited < 0 && errno == EINTR)) {
         waited = waitpid(pid, &status, cancel ? WNOHANG : 0);
+        /* 信号打断的等待要重试，否则会带着未回收的子进程提前返回。 */
+        if (waited < 0 && errno == EINTR) continue;
         if (waited != 0) break;
         /* 进程还在运行：只有取消模式会走到这里，阻塞等待不返回 0。 */
         if (cancel && cancel(user)) kill(pid, SIGKILL);

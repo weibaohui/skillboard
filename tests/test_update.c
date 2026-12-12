@@ -42,6 +42,14 @@ static void check_api_tag(void) {
     /* 很长的字段名同样要跳过它的值 */
     assert(update_api_tag("{\"a-very-long-field-name\":[1,{\"tag_name\":\"v9.9.9\"}],\"tag_name\":\"v1.11.0\"}",
                           tag, sizeof(tag)) && strcmp(tag, "v1.11.0") == 0);
+    /* 嵌套对象/数组里允许出现空白：闭合符前的换行与空格都要跳过 */
+    assert(update_api_tag("{\"author\":{\"login\":\"x\"\n},\n  \"tag_name\":\"v1.11.0\"}",
+                          tag, sizeof(tag)) && strcmp(tag, "v1.11.0") == 0);
+    /* 嵌套对象中的同名字段不能被误认为顶层字段 */
+    assert(update_api_tag("{\"author\":{\"login\":\"x\" ,\"tag_name\":\"v9.9.9\"},\"tag_name\":\"v1.11.0\"}",
+                          tag, sizeof(tag)) && strcmp(tag, "v1.11.0") == 0);
+    assert(update_api_tag("{\"assets\":[ \n{\"name\":\"a.zip\"} ] ,\"tag_name\":\"v1.11.0\"}",
+                          tag, sizeof(tag)) && strcmp(tag, "v1.11.0") == 0);
 }
 
 static void check_redirect_tag(void) {

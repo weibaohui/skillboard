@@ -44,9 +44,11 @@ static void json_skip_value(const char **p) {
         char end = **p == '{' ? '}' : ']';
         for ((*p)++; **p;) {
             json_skip_value(p);
+            json_skip_space(p);
             if (**p == ':') {
                 (*p)++;
                 json_skip_value(p);
+                json_skip_space(p);
             }
             if (**p == ',') {
                 (*p)++;

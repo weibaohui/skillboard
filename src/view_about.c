@@ -33,8 +33,10 @@ static void render_about_value(cui_ctx *ui, const char *label, const char *value
 
 static void format_checked_time(time_t when, char *out, size_t cap) {
     struct tm info;
+    /* Windows 的 ai_localtime 通过返回值给出结果，必须判空后使用同一个结构。 */
+    struct tm *tm = ai_localtime(&when, &info);
     out[0] = '\0';
-    if (when > 0 && ai_localtime(&when, &info)) strftime(out, cap, "%m-%d %H:%M", &info);
+    if (when > 0 && tm) strftime(out, cap, "%m-%d %H:%M", tm);
 }
 
 /* 软件更新：检测状态、发布页入口，以及可交给 AI 助手帮忙更新的提示词。 */
