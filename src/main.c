@@ -9,6 +9,7 @@
 #include "view_progress.h"
 #include "app_settings.h"
 #include "app_hub_tasks.h"
+#include "app_update.h"
 #include "app_diff.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -39,6 +40,7 @@ static void frame(cui_ctx *ui, app_state_t *s, app_titlebar_t *titlebar) {
     app_storage_begin_frame(s);
     app_sync_poll(s);
     app_hub_tasks_poll(s);
+    app_update_poll(ui, s);
 
     if (s->hub_subview != HUB_SUBVIEW_DIFF ||
         (s->current_page != PAGE_ALL_SKILLS && s->current_page != PAGE_HUB_MATRIX)) {
@@ -175,6 +177,7 @@ int main(int argc, char **argv) {
 
     /* Load user settings from SQLite */
     app_init_settings(&s);
+    app_update_init(&s);
 
     /* If CLI or env specified custom hub / backup dirs, override database settings */
     if (custom_hub && custom_hub[0] != '\0') {
@@ -266,6 +269,9 @@ int main(int argc, char **argv) {
         s.settings_active_tab = SETTINGS_TAB_ABOUT;
     }
 
+    /* 截图自动化：立即检查更新，不等启动后的延迟 */
+    if (getenv("CUI_START_UPDATE")) app_update_check_now(&s);
+
     if (s.current_page == PAGE_DASHBOARD) {
         if (getenv("CUI_SYNC_SCAN")) {
             hub_scan_matrix(s.db, &s.hub_matrix);
@@ -318,6 +324,7 @@ int main(int argc, char **argv) {
     if (!app) {
         app_sync_shutdown(&s);
         app_hub_tasks_shutdown(&s);
+        app_update_shutdown(&s);
         db_close(s.db);
         if (s.records) free(s.records);
         return 1;
@@ -376,6 +383,7 @@ int main(int argc, char **argv) {
     app_hub_tasks_shutdown(&s);
     clear_hub_diff_images(cui_app_ui(app), &s);
     clear_selected_file_image(cui_app_ui(app), &s);
+    app_update_shutdown(&s);
     cui_app_destroy(app);
 
     if (s.records) {

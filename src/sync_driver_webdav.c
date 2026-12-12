@@ -2,6 +2,7 @@
 #include "skill_metadata.h"
 #include "sync_directory.h"
 #include "sync_local_files.h"
+#include "curl_process.h"
 #include "portability.h"
 
 #include <dirent.h>
@@ -9,11 +10,6 @@
 #include <sqlite3.h>
 #include <string.h>
 #include <sys/stat.h>
-#ifndef _WIN32
-#include <spawn.h>
-#include <sys/wait.h>
-extern char **environ;
-#endif
 
 #define DAV_LIST_LIMIT (16L * 1024 * 1024)
 
@@ -44,38 +40,6 @@ static bool dav_child_url(char *out, size_t cap, const char *parent, const char 
     return true;
 }
 
-static void curl_option(FILE *file, const char *option, const char *value) {
-    fprintf(file, "%s = \"", option);
-    for (const unsigned char *p = (const unsigned char *)value; *p; p++) {
-        switch (*p) {
-        case '\\': fputs("\\\\", file); break;
-        case '"': fputs("\\\"", file); break;
-        case '\n': fputs("\\n", file); break;
-        case '\r': fputs("\\r", file); break;
-        case '\t': fputs("\\t", file); break;
-        default: fputc(*p, file); break;
-        }
-    }
-    fputs("\"\n", file);
-}
-
-static int run_curl(const char *path) {
-#ifdef _WIN32
-    char quoted[SYNC_PATH_CAP + 3];
-    snprintf(quoted, sizeof(quoted), "\"%s\"", path);
-    const char *args[] = {"curl.exe", "-q", "--config", quoted, NULL};
-    return (int)_spawnvp(_P_WAIT, args[0], args);
-#else
-    char *args[] = {"curl", "-q", "--config", (char *)path, NULL};
-    pid_t pid;
-    if (posix_spawnp(&pid, args[0], NULL, NULL, args, environ) != 0) return -1;
-    int status;
-    pid_t waited;
-    do { waited = waitpid(pid, &status, 0); } while (waited < 0 && errno == EINTR);
-    return waited == pid && WIFEXITED(status) ? WEXITSTATUS(status) : -1;
-#endif
-}
-
 /* 将 curl 选项写入临时配置文件，进程参数只传配置文件的路径。 */
 static int dav_request_headers(const sync_backend_t *self, const char *method, const char *url,
                                const char *header, const char *extra, const char *input, const char *output) {
@@ -88,30 +52,30 @@ static int dav_request_headers(const sync_backend_t *self, const char *method, c
     if (!file) goto done;
 
     fputs("silent\ngloboff\nconnect-timeout = 8\nmax-time = 90\n", file);
-    curl_option(file, "proto", "=http,https");
-    curl_option(file, "url", url);
-    curl_option(file, "request", method);
-    curl_option(file, "output", output ? output : AI_DEVNULL);
-    curl_option(file, "dump-header", headers);
-    if (header) curl_option(file, "header", header);
-    if (extra) curl_option(file, "header", extra);
-    curl_option(file, "header", "Expect:");
+    curl_config_option(file, "proto", "=http,https");
+    curl_config_option(file, "url", url);
+    curl_config_option(file, "request", method);
+    curl_config_option(file, "output", output ? output : AI_DEVNULL);
+    curl_config_option(file, "dump-header", headers);
+    if (header) curl_config_option(file, "header", header);
+    if (extra) curl_config_option(file, "header", extra);
+    curl_config_option(file, "header", "Expect:");
     if (strcmp(method, "PROPFIND") == 0) {
-        curl_option(file, "header", "Content-Type: application/xml");
-        curl_option(file, "data", "<propfind xmlns=\"DAV:\"><prop><resourcetype/><getlastmodified/></prop></propfind>");
-        curl_option(file, "max-filesize", "16777216");
+        curl_config_option(file, "header", "Content-Type: application/xml");
+        curl_config_option(file, "data", "<propfind xmlns=\"DAV:\"><prop><resourcetype/><getlastmodified/></prop></propfind>");
+        curl_config_option(file, "max-filesize", "16777216");
     }
-    if (input) curl_option(file, "upload-file", input);
+    if (input) curl_config_option(file, "upload-file", input);
     if (output && strcmp(method, "GET") == 0) fputs("remote-time\n", file);
     if (self->cfg.webdav_user[0]) {
         char credential[sizeof self->cfg.webdav_user + sizeof self->cfg.webdav_pass + 1];
         snprintf(credential, sizeof(credential), "%s:%s", self->cfg.webdav_user, self->cfg.webdav_pass);
-        curl_option(file, "user", credential);
+        curl_config_option(file, "user", credential);
         fputs("anyauth\n", file);
     }
     bool ok = !ferror(file);
     if (fclose(file) != 0) ok = false;
-    if (!ok || run_curl(config) != 0) goto done;
+    if (!ok || curl_config_run(config, NULL, NULL) != 0) goto done;
 
     file = fopen(headers, "rb");
     if (!file) goto done;

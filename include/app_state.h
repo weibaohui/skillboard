@@ -3,6 +3,7 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <time.h>
 #include <sqlite3.h>
 #include <cui/cui.h>
 #include "view_image_preview.h"
@@ -130,6 +131,26 @@ typedef struct {
     int source_only, target_only, modified;
 } hub_overwrite_t;
 
+/* GitHub Release 更新检测。status 是最近一次检查的结果，检查是否进行中看 update_job。 */
+typedef enum {
+    UPDATE_UNKNOWN = 0,        /* 尚未检查 */
+    UPDATE_LATEST,             /* 没有比当前更新的版本 */
+    UPDATE_AVAILABLE,          /* 检查到新版本 */
+    UPDATE_FAILED,             /* 没能连上 GitHub */
+} update_status_t;
+
+typedef struct app_update_job app_update_job_t;
+
+typedef struct {
+    update_status_t status;
+    char latest[32];            /* 已知有更新的最新版本号，例如 v1.11.0；为空表示没有 */
+    char url[256];              /* 该版本的发布页 */
+    time_t started;             /* 应用启动时间，首次自动检查据此推迟 */
+    time_t last_checked;        /* 最近一次检查成功的时间 */
+    time_t retry_at;            /* 检查失败后的重试时间 */
+    int toast;                  /* 新版本提示的句柄，-1 表示没有 */
+} update_state_t;
+
 typedef struct app_state_t {
     sqlite3 *db;
     char db_path[512];
@@ -225,6 +246,7 @@ typedef struct app_state_t {
     char setting_backup_dir[512];
     bool setting_auto_backup;
     bool setting_auto_scan;
+    bool setting_auto_update_check;
     int setting_default_view;
     int setting_scan_depth;
     bool dark_theme;            /* true: CUI_THEME_DARK, false: CUI_THEME_LIGHT */
@@ -296,6 +318,10 @@ typedef struct app_state_t {
 
     /* Dependency Check State */
     dep_check_state_t dep_state;
+
+    /* Update Check State */
+    update_state_t update;
+    struct app_update_job *update_job;
 } app_state_t;
 
 /* Common helper functions */

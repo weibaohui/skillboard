@@ -41,10 +41,13 @@ set(AI_SPACE_SRCS
     src/skill_file_tree.c
     src/file_preview.c
     src/sync_webdav_listing.c
+    src/curl_process.c
     src/sync_git_repository.c
     src/sync_git_process.c
     src/sync_git_merge.c
     src/app_task.c
+    src/app_update.c
+    src/update_parse.c
     src/app_settings.c
     src/app_sync.c
     src/sync_baseline.c
@@ -110,6 +113,16 @@ endif()
 target_include_directories(skillboard PRIVATE include CUI/include CUI/src)
 
 target_link_libraries(skillboard PRIVATE cui::cui ${AI_SPACE_SQLITE_LIB} nfs smb2)
+
+# Update check: read the system proxy so the request to GitHub takes the same
+# route as the browser. Linux leaves it to curl's proxy environment variables.
+if(APPLE)
+    find_library(SKILLBOARD_COREFOUNDATION CoreFoundation)
+    find_library(SKILLBOARD_CFNETWORK CFNetwork)
+    target_link_libraries(skillboard PRIVATE ${SKILLBOARD_COREFOUNDATION} ${SKILLBOARD_CFNETWORK})
+elseif(WIN32)
+    target_link_libraries(skillboard PRIVATE winhttp)
+endif()
 
 if(APPLE)
     set_target_properties(skillboard PROPERTIES BUILD_WITH_INSTALL_RPATH ON INSTALL_RPATH "@executable_path")

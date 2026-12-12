@@ -275,6 +275,14 @@ static void render_tab_preferences(cui_ctx *ui, app_state_t *s) {
                 }
             }
 
+            /* Setting 5: Update Check */
+            cui_column(ui, .width = CUI_FILL, .gap = 8) {
+                cui_label(ui, "更新检查");
+                cui_checkbox(ui, "启动时自动检查新版本", &s->setting_auto_update_check);
+                cui_text(ui, "开启后，应用启动片刻会在后台访问 GitHub 查看有没有新版本，每天最多一次。",
+                         .size = 12, .color = CUI_COLOR_TEXT_MUTED);
+            }
+
             cui_row(ui, .width = CUI_FILL, .justify = CUI_JUSTIFY_END) {
                 if (cui_button(ui, "保存设置", .variant = CUI_BUTTON_PRIMARY, .icon = CUI_ICON_SAVE)) {
                     app_save_settings(s);

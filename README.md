@@ -93,7 +93,7 @@ cmake --build build --parallel
 ./test_sync_backends smb nas.local share isolated-fixture /tmp/hub-a /tmp/hub-b
 ```
 
-本地存储与文件预览回归可运行 `make test_storage_preview && ./test_storage_preview`，清空工具技能目录可运行 `make test_tool_clear && ./test_tool_clear`。
+本地存储与文件预览回归可运行 `make test_storage_preview && ./test_storage_preview`，清空工具技能目录可运行 `make test_tool_clear && ./test_tool_clear`；版本比较与发布信息解析可运行 `make test_update && ./test_update`。
 
 测试认证 WebDAV 时，可通过 `AI_SPACE_TEST_WEBDAV_USER` 和 `AI_SPACE_TEST_WEBDAV_PASSWORD` 提供凭据。
 
@@ -110,7 +110,16 @@ cmake --build build --parallel
 - Linux 二进制用 `zig cc -target <arch>-linux-gnu.2.17` 构建，glibc 符号版本与 runner 无关；
   CI 里还有一步 `objdump` 断言，防止基线意外上浮。X11/libGL 依赖目标系统的桌面栈（桌面发行版均自带）。
 - 每次推送：产物上传为 workflow artifact（Actions 页面下载）；
-- 推送 `v*` tag：产物自动附加到 GitHub Release。
+- 推送 `v*` tag：产物自动附加到 GitHub Release。`include/version.h` 里的版本号必须与 tag 一致，CI 会校验。
+
+### 新版本提示
+
+应用启动片刻后会在后台检查 GitHub Release 有没有新版本（每天最多一次，可在「系统设置 → 常规偏好」中关闭）。有新版本时，顶栏的版本号会变成入口，同时在「关于系统」页提示：
+
+- **打开发布页**：跳转到最新发布页，自行下载对应平台的安装包；
+- **复制 AI 提示词**：生成一段包含当前版本、操作系统、安装位置和对应安装包名称的提示词，粘贴给 Claude Code、Cursor 等 AI 助手，请它协助更新。
+
+检查通过 `curl` 访问 `api.github.com`，失败时改读 `github.com` 上 `releases/latest` 的跳转地址。macOS 和 Windows 会自动使用系统代理，Linux 使用 `https_proxy` 等环境变量。
 
 > ⚠️ 运行时请保持可执行文件与 `fonts/` 目录相对位置不变（CJK 字体从相对路径加载，程序也会自动在可执行文件旁与 `~/.skillboard/fonts/` 查找）。
 

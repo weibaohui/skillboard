@@ -22,3 +22,4 @@ data/*.db-shm
 /test_file_edit
 /test_file_ops
 /test_launcher
+/test_update
