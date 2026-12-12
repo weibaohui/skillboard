@@ -45,8 +45,18 @@ void render_app_top_bar(cui_ctx *ui, app_state_t *s, const app_titlebar_t *title
 
             cui_separator(ui);
 
-            /* 2. Version */
-            cui_text(ui, g_skillboard_version, .size = 12, .color = CUI_COLOR_TEXT_MUTED);
+            /* 2. Version: becomes an entry to the update card once a newer release is known */
+            if (s->update.latest[0]) {
+                char label[48];
+                snprintf(label, sizeof(label), "新版本 %s", s->update.latest);
+                if (cui_button(ui, label, .variant = CUI_BUTTON_SECONDARY, .size = CUI_SIZE_SM,
+                               .icon = CUI_ICON_ARROW_UP, .tooltip = "查看更新详情")) {
+                    s->current_page = PAGE_SETTINGS;
+                    s->settings_active_tab = SETTINGS_TAB_ABOUT;
+                }
+            } else {
+                cui_text(ui, g_skillboard_version, .size = 12, .color = CUI_COLOR_TEXT_MUTED);
+            }
 
             cui_separator(ui);
 

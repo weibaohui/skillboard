@@ -1,8 +1,10 @@
 #include "view_about.h"
+#include "app_update.h"
 #include "view_common.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include "portability.h"
 
 static void render_about_path(cui_ctx *ui, const char *label, const char *path) {
@@ -26,6 +28,103 @@ static void render_about_value(cui_ctx *ui, const char *label, const char *value
         cui_text(ui, label, .size = 12, .color = CUI_COLOR_TEXT_SECONDARY);
         cui_text(ui, value, .width = CUI_FILL, .nowrap = true, .align = CUI_TEXT_END,
                  .size = 12, .font = CUI_FONT_MEDIUM);
+    }
+}
+
+static void format_checked_time(time_t when, char *out, size_t cap) {
+    struct tm info;
+    /* Windows 的 ai_localtime 通过返回值给出结果，必须判空后使用同一个结构。 */
+    struct tm *tm = ai_localtime(&when, &info);
+    out[0] = '\0';
+    if (when > 0 && tm) strftime(out, cap, "%m-%d %H:%M", tm);
+}
+
+/* 软件更新：检测状态、发布页入口，以及可交给 AI 助手帮忙更新的提示词。 */
+static void render_update_card(cui_ctx *ui, app_state_t *s) {
+    const update_state_t *u = &s->update;
+    bool checking = s->update_job != NULL;
+    bool available = u->latest[0] != '\0';
+    bool failed = u->status == UPDATE_FAILED;
+    bool needs_help = available || failed;
+
+    char badge[48], detail[320], checked[32];
+    cui_tone tone = CUI_TONE_NEUTRAL;
+    const char *icon = CUI_ICON_INFO;
+    cui_color color = CUI_COLOR_TEXT_MUTED;
+    format_checked_time(u->last_checked, checked, sizeof(checked));
+    if (available) {
+        snprintf(badge, sizeof(badge), "新版本 %s", u->latest);
+        if (failed)
+            snprintf(detail, sizeof(detail), "发现新版本 %s，当前版本 %s。这次没能连上 GitHub，显示的是上次检查到的结果。",
+                     u->latest, g_skillboard_version);
+        else
+            snprintf(detail, sizeof(detail), "发现新版本 %s，当前版本 %s%s%s", u->latest, g_skillboard_version,
+                     checked[0] ? " · 上次检查 " : "", checked);
+        tone = CUI_TONE_ACCENT;
+        icon = CUI_ICON_ARROW_UP;
+        color = CUI_COLOR_ACCENT_STRONG;
+    } else if (u->status == UPDATE_LATEST) {
+        snprintf(badge, sizeof(badge), "已是最新");
+        snprintf(detail, sizeof(detail), "当前版本 %s 已是最新%s%s", g_skillboard_version,
+                 checked[0] ? " · 上次检查 " : "", checked);
+        tone = CUI_TONE_SUCCESS;
+        icon = CUI_ICON_CIRCLE_CHECK;
+        color = CUI_COLOR_SUCCESS;
+    } else if (failed) {
+        snprintf(badge, sizeof(badge), "检查失败");
+        snprintf(detail, sizeof(detail),
+                 "没能连上 GitHub，请检查网络或代理设置。也可以直接打开发布页，或请 AI 助手协助更新。");
+        tone = CUI_TONE_WARNING;
+        icon = CUI_ICON_TRIANGLE_ALERT;
+        color = CUI_COLOR_WARNING;
+    } else {
+        snprintf(badge, sizeof(badge), checking ? "检查中" : "尚未检查");
+        snprintf(detail, sizeof(detail), "检查 GitHub 上有没有新版本，也可以在「常规偏好」中开启启动时自动检查。");
+    }
+
+    cui_card(ui, .width = CUI_FILL, .pad = 16, .gap = 10) {
+        cui_row(ui, .width = CUI_FILL, .gap = 8, .align = CUI_ALIGN_CENTER) {
+            cui_icon(ui, icon, 17, color);
+            cui_heading(ui, "软件更新", 4);
+            cui_spacer(ui);
+            cui_badge(ui, badge, .tone = tone, .size = CUI_SIZE_SM);
+        }
+        cui_text(ui, detail, .width = CUI_FILL, .size = 12, .color = CUI_COLOR_TEXT_SECONDARY);
+
+        cui_row(ui, .width = CUI_FILL, .gap = 8, .justify = CUI_JUSTIFY_END) {
+            if (needs_help) {
+                if (cui_button(ui, "复制 AI 提示词", .variant = CUI_BUTTON_SECONDARY, .icon = CUI_ICON_COPY,
+                               .size = CUI_SIZE_SM, .disabled = checking)) {
+                    char prompt[UPDATE_PROMPT_CAP];
+                    app_update_prompt(s, prompt, sizeof(prompt));
+                    cui_set_clipboard_text(ui, prompt);
+                    cui_toast(ui, "AI 提示词已复制",
+                              .description = "粘贴给 Claude Code、Cursor 等 AI 助手，让它帮你完成更新",
+                              .tone = CUI_TONE_SUCCESS);
+                }
+                if (cui_button(ui, "打开发布页",
+                               .variant = available ? CUI_BUTTON_PRIMARY : CUI_BUTTON_SECONDARY,
+                               .icon = CUI_ICON_EXTERNAL_LINK, .size = CUI_SIZE_SM)) {
+                    if (!app_update_open_release(s))
+                        cui_toast(ui, "无法打开浏览器", .description = "请手动访问 GitHub 上的发布页",
+                                  .tone = CUI_TONE_WARNING);
+                }
+            }
+            if (cui_button(ui, needs_help ? "重新检查" : "检查更新",
+                           .variant = needs_help ? CUI_BUTTON_GHOST : CUI_BUTTON_SECONDARY,
+                           .icon = CUI_ICON_REFRESH_CW, .size = CUI_SIZE_SM, .loading = checking)) {
+                app_update_check_now(s);
+            }
+        }
+
+        if (needs_help) {
+            char prompt[UPDATE_PROMPT_CAP];
+            static bool prompt_open;
+            app_update_prompt(s, prompt, sizeof(prompt));
+            cui_accordion(ui, "查看 AI 提示词内容", &prompt_open) {
+                cui_code_block(ui, "update_ai_prompt", prompt, .lang = "text");
+            }
+        }
     }
 }
 
@@ -57,6 +156,8 @@ void render_about_page(cui_ctx *ui, app_state_t *s) {
                 }
             }
         }
+
+        render_update_card(ui, s);
 
         cui_row(ui, .width = CUI_FILL, .gap = 14, .align = CUI_ALIGN_STRETCH) {
             cui_card(ui, .width = CUI_GROW(6), .pad = 16, .gap = 10) {

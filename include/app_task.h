@@ -5,11 +5,12 @@
 #include <stddef.h>
 #include <pthread.h>
 
-/* 互斥锁保护进度和完成标记，业务结果在 join 后读取。 */
+/* 互斥锁保护进度、取消和完成标记，业务结果在 join 后读取。 */
 typedef struct {
     pthread_t thread;
     pthread_mutex_t mutex;
     bool done;
+    bool cancelled;
     float percent;
     char message[256];
 } app_task_t;
@@ -18,6 +19,9 @@ int app_task_start(app_task_t *task, void *(*worker)(void *), void *arg);
 void app_task_progress(float percent, const char *message, void *user);
 void app_task_complete(app_task_t *task);
 bool app_task_poll(app_task_t *task, float *percent, char *message, size_t cap);
+/* 请求工作线程尽快结束；耗时操作在等待期间用 app_task_cancelled 轮询。 */
+void app_task_cancel(app_task_t *task);
+bool app_task_cancelled(app_task_t *task);
 /* 等待工作线程退出，并释放任务的互斥锁。 */
 void app_task_join(app_task_t *task);
 

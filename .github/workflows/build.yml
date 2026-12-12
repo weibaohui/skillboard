@@ -56,6 +56,20 @@ jobs:
           REF: ${{ github.ref_name }}
         run: echo "PKG_REF=${REF//\//-}" >> "$GITHUB_ENV"
 
+      # The app compares its own version with the release tag to detect updates, so
+      # a binary built from vX.Y.Z must report vX.Y.Z or it would prompt forever.
+      - name: Assert tag matches version.h (tags only)
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          VER=$(sed -n 's/^#define SKILLBOARD_VERSION "\(.*\)".*/\1/p' include/version.h)
+          if [ "$VER" != "$TAG" ]; then
+            echo "::error::tag $TAG does not match SKILLBOARD_VERSION \"$VER\" in include/version.h"
+            exit 1
+          fi
+
       - name: Install dependencies (Linux)
         if: runner.os == 'Linux'
         run: >

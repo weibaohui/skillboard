@@ -34,6 +34,19 @@ bool app_task_poll(app_task_t *task, float *percent, char *message, size_t cap) 
     return done;
 }
 
+void app_task_cancel(app_task_t *task) {
+    pthread_mutex_lock(&task->mutex);
+    task->cancelled = true;
+    pthread_mutex_unlock(&task->mutex);
+}
+
+bool app_task_cancelled(app_task_t *task) {
+    pthread_mutex_lock(&task->mutex);
+    bool cancelled = task->cancelled;
+    pthread_mutex_unlock(&task->mutex);
+    return cancelled;
+}
+
 void app_task_join(app_task_t *task) {
     pthread_join(task->thread, NULL);
     pthread_mutex_destroy(&task->mutex);

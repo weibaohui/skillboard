@@ -19,6 +19,9 @@ void app_init_settings(app_state_t *s) {
     db_get_setting(s->db, "auto_scan", val, sizeof(val), "1");
     s->setting_auto_scan = (strcmp(val, "0") != 0);
 
+    db_get_setting(s->db, "auto_update_check", val, sizeof(val), "1");
+    s->setting_auto_update_check = (strcmp(val, "0") != 0);
+
     db_get_setting(s->db, "default_view", val, sizeof(val), "0");
     s->setting_default_view = atoi(val);
 
@@ -76,6 +79,7 @@ void app_save_settings(app_state_t *s) {
 
     db_set_setting(s->db, "auto_backup", s->setting_auto_backup ? "1" : "0");
     db_set_setting(s->db, "auto_scan", s->setting_auto_scan ? "1" : "0");
+    db_set_setting(s->db, "auto_update_check", s->setting_auto_update_check ? "1" : "0");
 
     char val[32];
     snprintf(val, sizeof(val), "%d", s->setting_default_view);
