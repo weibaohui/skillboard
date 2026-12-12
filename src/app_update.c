@@ -529,11 +529,13 @@ void app_update_prompt(const app_state_t *s, char *out, size_t cap) {
                 "1. 打开发布页确认最新版本号，下载本机对应的安装包；\n"
                 "2. 先备份当前的 SkillBoard 程序，再把新版本原地替换进去；\n");
     /* 数据位置按应用当前的实际配置生成，避免把错误的目录交给 AI 助手。 */
-    snprintf(line, sizeof(line),
-             "3. 不要改动用户数据：数据库文件（%s）、技能主仓目录（%s）、快照备份目录（%s）；\n",
+    snprintf(line, sizeof(line), "3. 不要改动用户数据：数据库文件（%s）、技能主仓目录（%s）",
              s->db_path[0] ? s->db_path : "~/.skillboard/skillboard.db",
-             s->setting_hub_dir[0] ? s->setting_hub_dir : "~/.skillboard/skills",
-             s->setting_backup_dir[0] ? s->setting_backup_dir : "未启用");
+             s->setting_hub_dir[0] ? s->setting_hub_dir : "~/.skillboard/skills");
+    if (s->setting_backup_dir[0])
+        snprintf(line + strlen(line), sizeof(line) - strlen(line), "、快照备份目录（%s）",
+                 s->setting_backup_dir);
+    snprintf(line + strlen(line), sizeof(line) - strlen(line), "；\n");
     append_text(out, cap, &used, line);
     append_text(out, cap, &used,
                 "4. 启动新版本，确认「关于系统」页显示的版本号已经更新。\n\n");
